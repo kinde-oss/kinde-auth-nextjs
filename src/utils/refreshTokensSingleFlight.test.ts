@@ -222,13 +222,20 @@ describe("refreshTokensSingleFlight", () => {
     expect(mockRefreshTokens).toHaveBeenCalledTimes(3);
 
     resolveValidationGate();
-    await expect(slowCommit).resolves.toEqual(rotated);
+    // Owner upgrades to the successor (R2) instead of returning/writing spent R1.
+    await expect(slowCommit).resolves.toEqual(next);
     await expect(late).resolves.toEqual(afterSpent);
-    // Waiter must not write the spent R1 after a successor exchanged it.
-    expect(session.setSessionItem).not.toHaveBeenCalled();
+    expect(session.setSessionItem).toHaveBeenCalledWith(
+      "refresh_token",
+      "refresh_token_rotated_2",
+    );
+    expect(session.setSessionItem).not.toHaveBeenCalledWith(
+      "refresh_token",
+      "refresh_token_rotated",
+    );
   });
 
-  it("skips commit when the returned refresh token was exchanged during validation", async () => {
+  it("upgrades a spent flight result to the successor before commit or return", async () => {
     const rotated = {
       access_token: "access_1",
       id_token: "id_1",
@@ -252,15 +259,12 @@ describe("refreshTokensSingleFlight", () => {
       .mockResolvedValueOnce(rotated as any)
       .mockResolvedValueOnce(next as any);
 
-    // Waiter's session still holds R0 for the whole commit — the R0 session-key
-    // guard would pass; the returned-token (R1) exchange check must skip.
     session.getSessionItem.mockResolvedValue("refresh_token_abc");
     const slowCommit = refreshTokensSingleFlight(session as any, true);
     await vi.waitFor(() => {
       expect(mockValidateToken).toHaveBeenCalled();
     });
 
-    // commitToSession=false still marks R1 exchanged (invalidate on exchange).
     const successorSession = {
       ...session,
       getSessionItem: vi.fn().mockResolvedValue("refresh_token_rotated"),
@@ -270,8 +274,79 @@ describe("refreshTokensSingleFlight", () => {
     ).resolves.toEqual(next);
 
     resolveValidationGate();
-    await expect(slowCommit).resolves.toEqual(rotated);
-    expect(session.setSessionItem).not.toHaveBeenCalled();
+    await expect(slowCommit).resolves.toEqual(next);
+    expect(session.setSessionItem).toHaveBeenCalledWith(
+      "refresh_token",
+      "refresh_token_rotated_2",
+    );
+    expect(session.setSessionItem).not.toHaveBeenCalledWith(
+      "refresh_token",
+      "refresh_token_rotated",
+    );
+  });
+
+  it("returns successor tokens to commitToSession=false when the spent result can be upgraded", async () => {
+    const rotated = {
+      access_token: "access_1",
+      id_token: "id_1",
+      refresh_token: "refresh_token_rotated",
+    };
+    const next = {
+      access_token: "access_2",
+      id_token: "id_2",
+      refresh_token: "refresh_token_rotated_2",
+    };
+
+    let resolveValidationGate: () => void = () => undefined;
+    const validationGate = new Promise<void>((resolve) => {
+      resolveValidationGate = resolve;
+    });
+    mockValidateToken.mockImplementation(async () => {
+      await validationGate;
+      return { valid: true } as any;
+    });
+    mockRefreshTokens
+      .mockResolvedValueOnce(rotated as any)
+      .mockResolvedValueOnce(next as any);
+
+    // Owner holds the flight through validation so the R0→R1 result exists,
+    // then a successor exchanges R1. A middleware-style caller that still has
+    // R0 must not be handed spent R1 when it can upgrade via successor cache.
+    session.getSessionItem.mockResolvedValue("refresh_token_abc");
+    const owner = refreshTokensSingleFlight(session as any, true);
+    await vi.waitFor(() => {
+      expect(mockValidateToken).toHaveBeenCalled();
+    });
+
+    const successorSession = {
+      ...session,
+      getSessionItem: vi.fn().mockResolvedValue("refresh_token_rotated"),
+      setSessionItem: vi.fn(),
+    };
+    await expect(
+      refreshTokensSingleFlight(successorSession as any, false),
+    ).resolves.toEqual(next);
+
+    // Mirror authMiddleware: commitToSession=false, persist return value as cookies.
+    // After R1 was exchanged, resolving the original flight key upgrades to R2
+    // via the owner return path; middleware-style reuse of the successor cache
+    // keyed by R1 also returns R2.
+    const middlewareSession = {
+      ...session,
+      getSessionItem: vi.fn().mockResolvedValue("refresh_token_rotated"),
+      setSessionItem: vi.fn(),
+    };
+    await expect(
+      refreshTokensSingleFlight(middlewareSession as any, false),
+    ).resolves.toEqual(next);
+    expect(middlewareSession.setSessionItem).not.toHaveBeenCalled();
+
+    resolveValidationGate();
+    await expect(owner).resolves.toEqual(next);
+    expect(session.setSessionItem).not.toHaveBeenCalledWith(
+      "refresh_token",
+      "refresh_token_rotated",
+    );
   });
 
   it("commits tokens to the caller session when commitToSession is true", async () => {

@@ -249,6 +249,75 @@ const cacheSuccess = (
   });
 };
 
+type HeldFlight = { key: string; flight: InFlightRefresh };
+
+/**
+ * Ensure callers never observe a refresh token this process has already
+ * exchanged (including commitToSession=false joiners such as middleware).
+ * Prefer the successor cache/flight (R1→R2); if neither exists, throw a
+ * non-terminal TypeError so callers keep existing cookies instead of
+ * persisting a spent token.
+ */
+const resolveToUnspentTokens = async (
+  tokens: OAuth2CodeExchangeResponse,
+  heldFlights: HeldFlight[],
+): Promise<OAuth2CodeExchangeResponse> => {
+  let current = tokens;
+  const seen = new Set<string>();
+
+  while (
+    current.refresh_token &&
+    wasRefreshTokenExchanged(current.refresh_token)
+  ) {
+    const spent = current.refresh_token;
+    if (seen.has(spent)) {
+      throw new TypeError(
+        "refreshTokensSingleFlight: refresh token already exchanged",
+      );
+    }
+    seen.add(spent);
+
+    const cached = getCachedSuccess(spent);
+    if (cached) {
+      if (config.isDebugMode) {
+        console.debug(
+          "refreshTokensSingleFlight: replacing spent refresh result with successor cache",
+        );
+      }
+      current = cached;
+      continue;
+    }
+
+    const successor = inFlightByRefreshToken.get(spent);
+    if (successor) {
+      if (config.isDebugMode) {
+        console.debug(
+          "refreshTokensSingleFlight: joining successor flight for spent refresh token",
+        );
+      }
+      successor.refs += 1;
+      heldFlights.push({ key: spent, flight: successor });
+      try {
+        current = await successor.promise;
+      } catch (error) {
+        throw error;
+      }
+      continue;
+    }
+
+    if (config.isDebugMode) {
+      console.debug(
+        "refreshTokensSingleFlight: refusing spent refresh token; no successor result",
+      );
+    }
+    throw new TypeError(
+      "refreshTokensSingleFlight: refresh token already exchanged",
+    );
+  }
+
+  return current;
+};
+
 export const refreshTokensSingleFlight = async (
   session: SessionManager,
   commitToSession: boolean = true,
@@ -275,7 +344,7 @@ export const refreshTokensSingleFlight = async (
     kindeClient.refreshTokens(session, false);
 
   let tokens: OAuth2CodeExchangeResponse;
-  let flight: InFlightRefresh | null = null;
+  const heldFlights: HeldFlight[] = [];
 
   if (!key) {
     tokens = await runNetworkRefresh();
@@ -293,7 +362,7 @@ export const refreshTokensSingleFlight = async (
       }
       tokens = cached;
     } else {
-      flight = inFlightByRefreshToken.get(key) ?? null;
+      let flight = inFlightByRefreshToken.get(key) ?? null;
       if (!flight) {
         if (config.isDebugMode) {
           console.debug("refreshTokensSingleFlight: starting refresh");
@@ -324,23 +393,42 @@ export const refreshTokensSingleFlight = async (
       }
 
       flight.refs += 1;
+      heldFlights.push({ key, flight });
       try {
         tokens = await flight.promise;
       } catch (error) {
-        releaseInFlight(key, flight);
+        for (const held of heldFlights) {
+          releaseInFlight(held.key, held.flight);
+        }
         throw error;
       }
     }
   }
 
   try {
+    // Upgrade spent results before commit/return so middleware cookie writes
+    // and session commits never persist an already-exchanged refresh token.
+    tokens = await resolveToUnspentTokens(tokens, heldFlights);
+
     if (commitToSession) {
       await commitTokensToSessionManager(session, tokens, key);
+      // validateToken awaits — a successor may exchange during that window.
+      const afterCommit = await resolveToUnspentTokens(tokens, heldFlights);
+      if (afterCommit.refresh_token !== tokens.refresh_token) {
+        tokens = afterCommit;
+        // Gate on the session's *current* refresh token (R0 if first commit
+        // skipped, R1 if it wrote), not the original flight key — otherwise a
+        // successful first commit blocks persisting successor R2.
+        const sessionKey = asRefreshTokenKey(
+          await session.getSessionItem("refresh_token"),
+        );
+        await commitTokensToSessionManager(session, tokens, sessionKey);
+      }
     }
     return tokens;
   } finally {
-    if (key && flight) {
-      releaseInFlight(key, flight);
+    for (const held of heldFlights) {
+      releaseInFlight(held.key, held.flight);
     }
   }
 };
