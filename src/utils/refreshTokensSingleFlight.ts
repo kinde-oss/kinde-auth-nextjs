@@ -10,6 +10,8 @@ import { kindeClient } from "../session/kindeServerClient";
 import { config } from "../config";
 import { isTokenExpired } from "./jwt/validation";
 import {
+  clearRefreshTokenExchangeIfNotConfirmed,
+  markRefreshTokenExchangeStarted,
   markRefreshTokenExchanged,
   wasRefreshTokenExchanged,
   __resetExchangedRefreshTokenMemoryForTests,
@@ -182,7 +184,9 @@ const pruneExpiredSuccessCache = (now: number = Date.now()): void => {
 const invalidateCacheEntriesForExchangedToken = (
   exchangedRefreshToken: string,
 ): void => {
-  markRefreshTokenExchanged(exchangedRefreshToken);
+  // Pending only — confirm on successful resolve so failed STALE attempts do
+  // not block stale-guard terminal promotion for dead tokens.
+  markRefreshTokenExchangeStarted(exchangedRefreshToken);
 
   for (const [cacheKey, entry] of recentSuccessByRefreshToken) {
     if (entry.tokens.refresh_token === exchangedRefreshToken) {
@@ -348,11 +352,13 @@ export const refreshTokensSingleFlight = async (
         const promise = runNetworkRefresh()
           .then((result) => {
             pending.resolvedTokens = result;
+            markRefreshTokenExchanged(flightKey);
             cacheSuccess(flightKey, result);
             return result;
           })
           .catch((error) => {
-            // Failed flights must not block retries.
+            // Failed flights must not block retries or falsely look "rotated".
+            clearRefreshTokenExchangeIfNotConfirmed(flightKey);
             if (inFlightByRefreshToken.get(flightKey)?.promise === promise) {
               inFlightByRefreshToken.delete(flightKey);
             }

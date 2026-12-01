@@ -105,10 +105,32 @@ describe("staleRefreshTokenGuard", () => {
       assessStaleRefreshFailure(session as any, token),
     ).resolves.toBe("first_stale");
     await expect(
-      shouldClearSessionForRefreshError(session as any, {
-        errorCode: "STALE_REFRESH_TOKEN",
-      }, token),
+      shouldClearSessionForRefreshError(
+        session as any,
+        { errorCode: "STALE_REFRESH_TOKEN" },
+        token,
+      ),
     ).resolves.toBe(false);
+  });
+
+  it("still promotes to terminal after grace when exchange only started and failed", async () => {
+    const { markRefreshTokenExchangeStarted, clearRefreshTokenExchangeIfNotConfirmed } =
+      await import("./exchangedRefreshTokenMemory");
+    const token = "refresh_token_dead";
+    session.getSessionItem.mockResolvedValue(token);
+
+    await expect(
+      assessStaleRefreshFailure(session as any, token),
+    ).resolves.toBe("first_stale");
+
+    markRefreshTokenExchangeStarted(token);
+    clearRefreshTokenExchangeIfNotConfirmed(token);
+
+    vi.advanceTimersByTime(STALE_TERMINAL_MIN_INTERVAL_MS + 1);
+
+    await expect(
+      assessStaleRefreshFailure(session as any, token),
+    ).resolves.toBe("repeat_stale_terminal");
   });
 
   it("shares one assessment across waiters of the same failed flight", async () => {

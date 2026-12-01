@@ -1,6 +1,6 @@
 import { SessionManager } from "@kinde-oss/kinde-typescript-sdk";
 import { config } from "../config";
-import { wasRefreshTokenExchanged } from "./exchangedRefreshTokenMemory";
+import { wasRefreshTokenExchangeConfirmed } from "./exchangedRefreshTokenMemory";
 import {
   isStaleRefreshError,
   isTerminalRefreshError,
@@ -99,7 +99,8 @@ export const assessStaleRefreshFailure = async (
   const prior = recentStaleByRefreshToken.get(failedRefreshToken);
   if (prior) {
     const elapsed = now - prior.firstSeenAt;
-    const exchangedInProcess = wasRefreshTokenExchanged(failedRefreshToken);
+    const exchangedInProcess =
+      wasRefreshTokenExchangeConfirmed(failedRefreshToken);
     // Same failed flight, grace window, or a token this process already
     // rotated must not promote to terminal (winner cookies may still be in
     // flight / slow route still sending the pre-rotation cookie).
