@@ -1,5 +1,6 @@
 import { SessionManager } from "@kinde-oss/kinde-typescript-sdk";
 import { config } from "../config";
+import { wasRefreshTokenExchanged } from "./exchangedRefreshTokenMemory";
 import {
   isStaleRefreshError,
   isTerminalRefreshError,
@@ -10,10 +11,13 @@ import {
  * same as a race loser in SDK 2.17.0.
  *
  * Terminal promotion requires a later, distinct failure for the same refresh
- * token after STALE_TERMINAL_MIN_INTERVAL_MS. That avoids:
+ * token after STALE_TERMINAL_MIN_INTERVAL_MS, and must not fire when this
+ * process already exchanged that token (slow route still sending pre-rotation
+ * cookie). That avoids:
  * - client setup retry immediately after REFRESH_IN_PROGRESS_OR_STALE while
  *   winner Set-Cookie has not landed yet
  * - two waiters on one shared failed flight both assessing the same rejection
+ * - false logout after grace alone while a winner refresh already succeeded
  */
 const recentStaleByRefreshToken = new Map<
   string,
@@ -95,15 +99,20 @@ export const assessStaleRefreshFailure = async (
   const prior = recentStaleByRefreshToken.get(failedRefreshToken);
   if (prior) {
     const elapsed = now - prior.firstSeenAt;
-    // Same failed flight, or an immediate client retry within the grace window,
-    // must not promote to terminal (winner cookies may still be in flight).
+    const exchangedInProcess = wasRefreshTokenExchanged(failedRefreshToken);
+    // Same failed flight, grace window, or a token this process already
+    // rotated must not promote to terminal (winner cookies may still be in
+    // flight / slow route still sending the pre-rotation cookie).
     if (
       (flightId && prior.flightId && prior.flightId === flightId) ||
-      elapsed < STALE_TERMINAL_MIN_INTERVAL_MS
+      elapsed < STALE_TERMINAL_MIN_INTERVAL_MS ||
+      exchangedInProcess
     ) {
       if (config.isDebugMode) {
         console.debug(
-          "staleRefreshTokenGuard: repeat stale within grace window — still non-terminal",
+          exchangedInProcess
+            ? "staleRefreshTokenGuard: token already exchanged in-process — still non-terminal"
+            : "staleRefreshTokenGuard: repeat stale within grace window — still non-terminal",
         );
       }
       const assessment: StaleRefreshAssessment = "first_stale";

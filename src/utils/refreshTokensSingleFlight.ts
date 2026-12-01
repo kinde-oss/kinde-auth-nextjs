@@ -9,6 +9,11 @@ import { validateToken } from "@kinde/jwt-validator";
 import { kindeClient } from "../session/kindeServerClient";
 import { config } from "../config";
 import { isTokenExpired } from "./jwt/validation";
+import {
+  markRefreshTokenExchanged,
+  wasRefreshTokenExchanged,
+  __resetExchangedRefreshTokenMemoryForTests,
+} from "./exchangedRefreshTokenMemory";
 import { tagRefreshErrorWithFlightId } from "./staleRefreshTokenGuard";
 
 type InFlightRefresh = {
@@ -43,41 +48,11 @@ type CachedRefreshResult = {
  */
 const inFlightByRefreshToken = new Map<string, InFlightRefresh>();
 const recentSuccessByRefreshToken = new Map<string, CachedRefreshResult>();
-/** Refresh tokens that have been (or are being) exchanged in this process. */
-const recentlyExchangedRefreshTokens = new Map<string, number>();
 const SUCCESS_CACHE_TTL_MS = 5_000;
-const EXCHANGED_MEMORY_TTL_MS = 5_000;
 let flightIdCounter = 0;
 
 const asRefreshTokenKey = (value: unknown): string | null =>
   typeof value === "string" && value.length > 0 ? value : null;
-
-const pruneExchangedMemory = (now: number = Date.now()): void => {
-  for (const [token, exchangedAt] of recentlyExchangedRefreshTokens) {
-    if (now - exchangedAt > EXCHANGED_MEMORY_TTL_MS) {
-      recentlyExchangedRefreshTokens.delete(token);
-    }
-  }
-};
-
-const markRefreshTokenExchanged = (token: string): void => {
-  const now = Date.now();
-  pruneExchangedMemory(now);
-  recentlyExchangedRefreshTokens.set(token, now);
-};
-
-const wasRefreshTokenExchanged = (token: string): boolean => {
-  pruneExchangedMemory();
-  const exchangedAt = recentlyExchangedRefreshTokens.get(token);
-  if (exchangedAt == null) {
-    return false;
-  }
-  if (Date.now() - exchangedAt > EXCHANGED_MEMORY_TTL_MS) {
-    recentlyExchangedRefreshTokens.delete(token);
-    return false;
-  }
-  return true;
-};
 
 /**
  * Mirrors SDK commitTokensToSession: validate access/id tokens, confirm the
@@ -437,6 +412,6 @@ export const refreshTokensSingleFlight = async (
 export const __resetRefreshTokensSingleFlightForTests = (): void => {
   inFlightByRefreshToken.clear();
   recentSuccessByRefreshToken.clear();
-  recentlyExchangedRefreshTokens.clear();
+  __resetExchangedRefreshTokenMemoryForTests();
   flightIdCounter = 0;
 };

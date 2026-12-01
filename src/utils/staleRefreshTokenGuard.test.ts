@@ -5,6 +5,10 @@ vi.mock("../config", () => ({
 }));
 
 import {
+  markRefreshTokenExchanged,
+  __resetExchangedRefreshTokenMemoryForTests,
+} from "./exchangedRefreshTokenMemory";
+import {
   __resetStaleRefreshTokenGuardForTests,
   assessStaleRefreshFailure,
   shouldClearSessionForRefreshError,
@@ -21,6 +25,7 @@ describe("staleRefreshTokenGuard", () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     __resetStaleRefreshTokenGuardForTests();
+    __resetExchangedRefreshTokenMemoryForTests();
   });
 
   afterEach(() => {
@@ -80,6 +85,30 @@ describe("staleRefreshTokenGuard", () => {
     await expect(
       assessStaleRefreshFailure(session as any, "refresh_token_abc"),
     ).resolves.toBe("repeat_stale_terminal");
+  });
+
+  it("does not promote to terminal after grace when the token was exchanged in-process", async () => {
+    const token = "refresh_token_abc";
+    session.getSessionItem.mockResolvedValue(token);
+
+    await expect(
+      assessStaleRefreshFailure(session as any, token),
+    ).resolves.toBe("first_stale");
+
+    // Winner refresh in this process already rotated the token (e.g. middleware)
+    // while a slow app route still sends the pre-rotation cookie.
+    markRefreshTokenExchanged(token);
+
+    vi.advanceTimersByTime(STALE_TERMINAL_MIN_INTERVAL_MS + 1);
+
+    await expect(
+      assessStaleRefreshFailure(session as any, token),
+    ).resolves.toBe("first_stale");
+    await expect(
+      shouldClearSessionForRefreshError(session as any, {
+        errorCode: "STALE_REFRESH_TOKEN",
+      }, token),
+    ).resolves.toBe(false);
   });
 
   it("shares one assessment across waiters of the same failed flight", async () => {
