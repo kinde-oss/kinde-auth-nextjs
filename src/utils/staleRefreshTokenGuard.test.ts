@@ -114,8 +114,10 @@ describe("staleRefreshTokenGuard", () => {
   });
 
   it("still promotes to terminal after grace when exchange only started and failed", async () => {
-    const { markRefreshTokenExchangeStarted, clearRefreshTokenExchangeIfNotConfirmed } =
-      await import("./exchangedRefreshTokenMemory");
+    const {
+      markRefreshTokenExchangeStarted,
+      clearRefreshTokenExchangeIfNotConfirmed,
+    } = await import("./exchangedRefreshTokenMemory");
     const token = "refresh_token_dead";
     session.getSessionItem.mockResolvedValue(token);
 

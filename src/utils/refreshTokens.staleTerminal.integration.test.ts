@@ -86,9 +86,10 @@ describe("refreshTokens + single-flight stale terminal (integration)", () => {
 
     // Successful rotation of abc → rotated (confirms exchange of abc).
     await expect(
-      (
-        await import("./refreshTokensSingleFlight")
-      ).refreshTokensSingleFlight(session as any, false),
+      (await import("./refreshTokensSingleFlight")).refreshTokensSingleFlight(
+        session as any,
+        false,
+      ),
     ).resolves.toMatchObject({ refresh_token: "refresh_token_rotated" });
 
     // Slow route still holding abc: first STALE non-terminal.
