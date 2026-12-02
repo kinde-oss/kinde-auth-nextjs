@@ -167,8 +167,8 @@ importers:
   .:
     dependencies:
       '@kinde-oss/kinde-auth-react':
-        specifier: 5.13.1
-        version: 5.13.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: 5.13.2
+        version: 5.13.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@kinde-oss/kinde-typescript-sdk':
         specifier: 2.17.0
         version: 2.17.0
@@ -773,8 +773,8 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@kinde-oss/kinde-auth-react@5.13.1':
-    resolution: {integrity: sha512-uy2xqbHSlzgjU6l0CSeioBfdlAdTBILyowMCIEAa/H30iK2RxbDeu3h33/pSoiejdMrzGjLjbLeu0N86xXAo/Q==}
+  '@kinde-oss/kinde-auth-react@5.13.2':
+    resolution: {integrity: sha512-kqQnud/ssIxEImHkILY8QAtuA6J8U2w/EicE2tc4zulT6/9aAIOuJBunTeNUeEpcg7DI4iP5WlUp2ejGcVlkfA==}
     peerDependencies:
       react: ^17 || ^18 || >=19.2.1
       react-dom: ^17 || ^18 || >=19.2.1
@@ -4182,7 +4182,7 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@kinde-oss/kinde-auth-react@5.13.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@kinde-oss/kinde-auth-react@5.13.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@kinde/js-utils': 0.32.1
       react: 19.3.0
