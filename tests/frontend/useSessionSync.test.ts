@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 
 const fetchKindeState = vi.hoisted(() => vi.fn());
@@ -426,5 +426,84 @@ describe("useSessionSync — cross-tab and focus sync", () => {
     });
 
     expect(setItems).toHaveBeenCalled();
+  });
+
+  describe("refresh timer", () => {
+    const now = 1_800_000_000_000;
+
+    beforeEach(() => {
+      vi.spyOn(Date, "now").mockReturnValue(now);
+      getDecodedToken.mockResolvedValue({ exp: now / 1000 + 3600 });
+      // Mirrors js-utils, which throws for a non-positive duration.
+      setRefreshTimer.mockImplementation((seconds: number) => {
+        if (seconds <= 0) throw new Error("Timer duration must be positive");
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(Date.now).mockRestore();
+      setRefreshTimer.mockReset();
+    });
+
+    it("schedules a refresh for the remaining token lifetime", async () => {
+      const { result } = renderHook(() => useSessionSync());
+
+      await waitFor(() => {
+        expect(result.current.loading).toBe(false);
+      });
+
+      expect(setRefreshTimer).toHaveBeenCalledTimes(1);
+      expect(setRefreshTimer).toHaveBeenCalledWith(3600, expect.any(Function));
+    });
+
+    it.each([
+      ["has expired", -60],
+      ["expires now", 0],
+    ])(
+      "does not schedule a refresh when the access token %s",
+      async (_, secondsLeft) => {
+        getDecodedToken.mockResolvedValue({ exp: now / 1000 + secondsLeft });
+
+        const { result } = renderHook(() => useSessionSync());
+
+        await waitFor(() => {
+          expect(result.current.loading).toBe(false);
+        });
+
+        expect(setRefreshTimer).not.toHaveBeenCalled();
+        expect(result.current.getFetchedState().isAuthenticated).toBe(true);
+        expect(result.current.getFetchedState().error).toBeNull();
+      },
+    );
+
+    it("applies the revalidated state when the token expired while the tab was hidden", async () => {
+      const { result } = renderHook(() => useSessionSync());
+
+      await waitFor(() => {
+        expect(result.current.loading).toBe(false);
+      });
+
+      getDecodedToken.mockResolvedValue({ exp: now / 1000 - 60 });
+      fetchKindeState.mockResolvedValue({
+        success: true,
+        kindeState: {
+          ...loggedInState,
+          accessTokenEncoded: "access.jwt.resumed",
+        },
+        env: ENV,
+      });
+
+      await act(async () => {
+        await setDocumentVisible();
+      });
+
+      await waitFor(() => {
+        expect(result.current.getFetchedState().accessTokenEncoded).toBe(
+          "access.jwt.resumed",
+        );
+      });
+
+      expect(setRefreshTimer).toHaveBeenCalledTimes(1);
+    });
   });
 });
