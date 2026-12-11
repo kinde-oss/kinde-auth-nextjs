@@ -56,7 +56,7 @@ export const getFlagFactory =
         is_default: isDefault,
         value: flag?.v === undefined ? defaultValue : flag?.v,
         code,
-        type: isDefault ? FlagDataType[flag?.t ?? flagType] : false,
+        type: FlagDataType[flag?.t ?? flagType],
         defaultValue,
       };
 
