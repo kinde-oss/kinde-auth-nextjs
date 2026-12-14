@@ -18,7 +18,16 @@ import { getClaimFactory } from "./getClaim";
 import { config } from "../config/index";
 import { NextApiRequest, NextApiResponse } from "next";
 import { getEntitlementsFactory } from "./getEntitlements";
+import {
+  getAuthenticationContextFactory,
+  hasAuthenticationContextFactory,
+  isStepUpSupportedFactory,
+} from "./getAuthenticationContext";
 import { OAuth2CodeExchangeResponse } from "@kinde-oss/kinde-typescript-sdk";
+import type {
+  AuthenticationContext,
+  AuthenticationContextRequirement,
+} from "@kinde/js-utils";
 import {
   KindeAccessToken,
   KindeIdToken,
@@ -69,6 +78,11 @@ const sessionHandler = (
     tokenKey?: "access_token" | "id_token",
   ) => Promise<{ name: string; value: string }> | null;
   getEntitlements: () => Promise<getEntitlementsResponse | null>;
+  getAuthenticationContext: () => Promise<AuthenticationContext | null>;
+  hasAuthenticationContext: (
+    requirement: AuthenticationContextRequirement,
+  ) => Promise<boolean>;
+  isStepUpSupported: () => Promise<boolean>;
 } => {
   return {
     /**
@@ -110,6 +124,9 @@ const sessionHandler = (
     getRoles: getRolesFactory(req, res),
     getClaim: getClaimFactory(req, res),
     getEntitlements: getEntitlementsFactory(req, res),
+    getAuthenticationContext: getAuthenticationContextFactory(req, res),
+    hasAuthenticationContext: hasAuthenticationContextFactory(req, res),
+    isStepUpSupported: isStepUpSupportedFactory(),
   };
 };
 

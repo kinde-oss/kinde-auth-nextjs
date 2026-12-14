@@ -156,6 +156,7 @@ export const routes: {
   setup: string;
   portal: string;
   endSession: string;
+  stepUp: string;
 } = {
   login: validateRoute(process.env.KINDE_AUTH_LOGIN_ROUTE) || "login",
   logout: validateRoute(process.env.KINDE_AUTH_LOGOUT_ROUTE) || "logout",
@@ -167,4 +168,5 @@ export const routes: {
   portal: validateRoute(process.env.KINDE_AUTH_PORTAL_ROUTE) || "portal",
   endSession:
     validateRoute(process.env.KINDE_AUTH_ENDSESSION_ROUTE) || "end_session",
+  stepUp: validateRoute(process.env.KINDE_AUTH_STEP_UP_ROUTE) || "step_up",
 };

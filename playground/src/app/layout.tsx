@@ -18,15 +18,22 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const { isAuthenticated, getUser } = getKindeServerSession();
-  const user = {}; // await getUser();
-  // const isAuthenticated = () => true;
+  const user = await getUser();
   return (
     <html lang="en">
       <body>
         <header>
           <nav className="nav container">
-            <h1 className="text-display-3">KindeAuth</h1>
-            <div>
+            <h1 className="text-display-3">
+              <Link href="/">KindeAuth</Link>
+            </h1>
+            <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+              <Link className="btn btn-ghost" href="/payouts">
+                Payouts demo
+              </Link>
+              <Link className="btn btn-ghost" href="/step-up">
+                Step-up tests
+              </Link>
               {!(await isAuthenticated()) ? (
                 <>
                   <LoginLink className="btn btn-ghost sign-in-btn">
@@ -53,7 +60,6 @@ export default async function RootLayout({
                     <p className="text-heading-2">
                       {user?.given_name} {user?.family_name}
                     </p>
-
                     <LogoutLink className="text-subtle">Log out</LogoutLink>
                   </div>
                 </div>

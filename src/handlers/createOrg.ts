@@ -2,6 +2,7 @@ import { getHeaders } from "../utils/getHeaders";
 import RouterClient from "../routerClients/RouterClient";
 import validateState from "../utils/validateState";
 import { isPreFetch } from "../utils/isPreFetch";
+import { clearStepUpRequest } from "../utils/stepUp/session";
 
 /**
  *
@@ -12,6 +13,10 @@ export const createOrg = async (routerClient: RouterClient) => {
   if (isPreFetch(headers)) {
     return routerClient.noContent();
   }
+
+  // Drop abandoned step-up markers so callback does not validate create-org
+  // against a prior ACR / max_age request.
+  await clearStepUpRequest(routerClient.sessionManager);
 
   const org_name = routerClient.getSearchParam("org_name");
   const options = {

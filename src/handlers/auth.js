@@ -8,6 +8,7 @@ import { health } from "./health";
 import { portal } from "./portal";
 import { register } from "./register";
 import { endSession } from "./endSession";
+import { stepUp } from "./stepUp";
 import AppRouterClient from "../routerClients/AppRouterClient";
 import PagesRouterClient from "../routerClients/PagesRouterClient";
 import { config, routes } from "../config/index";
@@ -24,6 +25,7 @@ const routeMap = {
   [routes.health]: health,
   [routes.portal]: portal,
   [routes.endSession]: endSession,
+  [routes.stepUp]: stepUp,
   kinde_callback: callback,
 };
 
