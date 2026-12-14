@@ -39,9 +39,7 @@ export const login = async (routerClient: RouterClient) => {
 
   if (isLoginWithAcr) {
     try {
-      const acrValuesParam = acrValues
-        ? formatAcrValues(acrValues)
-        : undefined;
+      const acrValuesParam = acrValues ? formatAcrValues(acrValues) : undefined;
       const maxAgeParam =
         maxAgeRaw != null && maxAgeRaw !== ""
           ? formatMaxAge(Number(maxAgeRaw))
@@ -50,8 +48,7 @@ export const login = async (routerClient: RouterClient) => {
         await rememberStepUpRequest(routerClient.sessionManager, {
           acrValuesParam,
           maxAgeParam,
-          maxAge:
-            maxAgeParam !== undefined ? Number(maxAgeParam) : undefined,
+          maxAge: maxAgeParam !== undefined ? Number(maxAgeParam) : undefined,
         });
       } else {
         await clearStepUpRequest(routerClient.sessionManager);

@@ -23,8 +23,7 @@ export const parseStepUpRequest = (searchParams: {
   get: (name: string) => string | null;
 }): StepUpRequest => {
   const acrParam = searchParams.get("acr");
-  const maxAgeRaw =
-    searchParams.get("max_age") ?? searchParams.get("maxAge");
+  const maxAgeRaw = searchParams.get("max_age") ?? searchParams.get("maxAge");
 
   let acrValuesParam: string | undefined;
   if (acrParam != null && acrParam !== "") {
@@ -100,11 +99,9 @@ export const readRememberedStepUpRequest = async (
   session: SessionManager,
 ): Promise<{ acr: string | null; maxAge: string | null }> => {
   const acr = (await session.getSessionItem(STEP_UP_SESSION_KEYS.acr)) as
-    | string
-    | null;
-  const maxAge = (await session.getSessionItem(
-    STEP_UP_SESSION_KEYS.maxAge,
-  )) as string | null;
+    string | null;
+  const maxAge = (await session.getSessionItem(STEP_UP_SESSION_KEYS.maxAge)) as
+    string | null;
   return { acr: acr ?? null, maxAge: maxAge ?? null };
 };
 
@@ -129,9 +126,7 @@ export const resolveActiveStepUpRequest = async (
   )) as string | null;
 
   const hasMarkers =
-    remembered.acr != null ||
-    remembered.maxAge != null ||
-    startedAt != null;
+    remembered.acr != null || remembered.maxAge != null || startedAt != null;
 
   if (!hasMarkers) {
     return { active: false, remembered, startedAt: startedAt ?? null };

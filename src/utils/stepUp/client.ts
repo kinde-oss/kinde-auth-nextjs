@@ -56,7 +56,9 @@ const pageHasTerminalStepUpError = (): boolean => {
   }
   try {
     const error = new URLSearchParams(window.location.search).get("error");
-    return error != null && STEP_UP_TERMINAL_PAGE_ERRORS.has(error.toLowerCase());
+    return (
+      error != null && STEP_UP_TERMINAL_PAGE_ERRORS.has(error.toLowerCase())
+    );
   } catch {
     return false;
   }
@@ -98,4 +100,8 @@ export const handleStepUpChallenge = async (
   return true;
 };
 
-export { parseStepUpChallenge, stepUpRequiredFromResponse, StepUpRequiredError };
+export {
+  parseStepUpChallenge,
+  stepUpRequiredFromResponse,
+  StepUpRequiredError,
+};

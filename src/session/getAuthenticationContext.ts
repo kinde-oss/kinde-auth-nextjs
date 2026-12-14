@@ -64,17 +64,14 @@ export const getAuthenticationContextFactory =
 
 export const hasAuthenticationContextFactory =
   (req?: NextApiRequest, res?: NextApiResponse) =>
-  async (
-    requirement: AuthenticationContextRequirement,
-  ): Promise<boolean> => {
+  async (requirement: AuthenticationContextRequirement): Promise<boolean> => {
     const tokens = await readDecodedTokens(req, res);
     return tokensMeetAuthenticationContext(tokens, requirement);
   };
 
-export const isStepUpSupportedFactory =
-  () => async (): Promise<boolean> => {
-    if (!config.issuerURL) {
-      return false;
-    }
-    return isStepUpSupported(config.issuerURL).catch(() => false);
-  };
+export const isStepUpSupportedFactory = () => async (): Promise<boolean> => {
+  if (!config.issuerURL) {
+    return false;
+  }
+  return isStepUpSupported(config.issuerURL).catch(() => false);
+};

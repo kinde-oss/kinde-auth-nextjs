@@ -109,8 +109,7 @@ const handleMiddleware = async (req, options, onSuccess) => {
   const orgCode: string | undefined = options?.orgCode;
   const stepUpAcr: AcrValue | undefined = options?.acr;
   const stepUpMaxAge: number | undefined = options?.maxAge;
-  const requiresStepUp =
-    stepUpAcr !== undefined || stepUpMaxAge !== undefined;
+  const requiresStepUp = stepUpAcr !== undefined || stepUpMaxAge !== undefined;
   if (requiresStepUp && stepUpMaxAge === 0) {
     throw new Error(
       "withAuth does not support maxAge: 0 (it would re-challenge forever). Use stepUp({ maxAge: 0 }) for a one-shot re-authentication, or set maxAge to a positive number of seconds.",

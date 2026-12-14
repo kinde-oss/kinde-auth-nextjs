@@ -52,9 +52,7 @@ export const returnedContextMeetsRequest = ({
     const required = highestAcrFromList(requestedAcr);
     if (required) {
       const actual =
-        typeof claims.acr === "string"
-          ? highestAcrFromList(claims.acr)
-          : null;
+        typeof claims.acr === "string" ? highestAcrFromList(claims.acr) : null;
       const rank = { mfa: 1, phr: 2 } as const;
       const currentRank =
         actual === "mfa" || actual === "phr" ? rank[actual] : 0;
@@ -79,9 +77,7 @@ export const returnedContextMeetsRequest = ({
         ? Number(stepUpStartedAt)
         : NaN;
     const earliest =
-      maxAge === 0 && Number.isFinite(startedAt)
-        ? startedAt
-        : now - maxAge;
+      maxAge === 0 && Number.isFinite(startedAt) ? startedAt : now - maxAge;
 
     if (
       authTime < earliest - STEP_UP_CLOCK_SKEW_SECONDS ||

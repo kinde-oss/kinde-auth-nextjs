@@ -14,9 +14,7 @@ export const STEP_UP_TRANSIENT_QUERY_KEYS = [
 ] as const;
 
 const isUnsafeRelativePath = (path: string): boolean =>
-  path.startsWith("//") ||
-  path.includes("\\") ||
-  /[\t\n\r]/.test(path);
+  path.startsWith("//") || path.includes("\\") || /[\t\n\r]/.test(path);
 
 /**
  * Relative pathname+search only. Rejects `//…`, backslashes, control whitespace,

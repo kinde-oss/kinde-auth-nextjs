@@ -321,9 +321,9 @@ describe("protect helpers — step-up", () => {
   });
 
   it("rejects maxAge: 0 on standing protect helpers", async () => {
-    await expect(
-      protectPage(() => "PAGE", { maxAge: 0 })({}),
-    ).rejects.toThrow(/maxAge: 0/);
+    await expect(protectPage(() => "PAGE", { maxAge: 0 })({})).rejects.toThrow(
+      /maxAge: 0/,
+    );
     await expect(
       protectApi(async () => "HANDLER", { maxAge: 0 })({} as Request),
     ).rejects.toThrow(/maxAge: 0/);

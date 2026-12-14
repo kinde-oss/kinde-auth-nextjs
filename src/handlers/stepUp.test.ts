@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const mockIsStepUpSupported = vi.hoisted(() =>
-  vi.fn(async () => true),
-);
+const mockIsStepUpSupported = vi.hoisted(() => vi.fn(async () => true));
 
 const cookieStoreMock = vi.hoisted(() => ({
   set: vi.fn(),
@@ -81,7 +79,11 @@ const makeRouterClient = ({
       }),
     },
     kindeClient: {
-      login: vi.fn().mockResolvedValue(new URL("https://example.kinde.com/oauth2/auth?step=1")),
+      login: vi
+        .fn()
+        .mockResolvedValue(
+          new URL("https://example.kinde.com/oauth2/auth?step=1"),
+        ),
     },
     redirect: vi.fn((url: string) => ({ redirected: url })),
     noContent: vi.fn(() => new Response(null, { status: 204 })),
@@ -118,9 +120,7 @@ describe("stepUp handler", () => {
 
   it("rejects prompt=none", async () => {
     const routerClient = makeRouterClient({ search: "acr=mfa&prompt=none" });
-    await expect(stepUp(routerClient as never)).rejects.toThrow(
-      /prompt=none/,
-    );
+    await expect(stepUp(routerClient as never)).rejects.toThrow(/prompt=none/);
   });
 
   it("redirects unsigned users to login with acr_values and return URL", async () => {

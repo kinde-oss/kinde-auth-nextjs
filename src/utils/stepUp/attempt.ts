@@ -70,11 +70,7 @@ export const isRecentStepUpAttempt = (
 };
 
 type CookieJar = {
-  set: (
-    name: string,
-    value: string,
-    options: Partial<ResponseCookie>,
-  ) => void;
+  set: (name: string, value: string, options: Partial<ResponseCookie>) => void;
 };
 
 type PagesResponse = {
@@ -106,11 +102,7 @@ export const persistStepUpAttemptCookie = async (
   }
 
   if (pagesRes?.setHeader) {
-    const serialized = cookie.serialize(
-      STEP_UP_ATTEMPT_COOKIE,
-      value,
-      options,
-    );
+    const serialized = cookie.serialize(STEP_UP_ATTEMPT_COOKIE, value, options);
     const existing = pagesRes.getHeader?.("Set-Cookie");
     const list = Array.isArray(existing)
       ? existing.map(String)

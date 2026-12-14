@@ -66,7 +66,10 @@ const makeRouterClient = ({
       }),
     },
     redirect: vi.fn((url: string) => ({ redirected: url })),
-    json: vi.fn((body: unknown, init?: { status?: number }) => ({ body, init })),
+    json: vi.fn((body: unknown, init?: { status?: number }) => ({
+      body,
+      init,
+    })),
     _session: session,
   };
 };
@@ -474,7 +477,9 @@ describe("callback — post-exchange step-up validation", () => {
         ),
       // Pages Router: getSessionItem only sees request cookies.
       sessionManager: {
-        getSessionItem: vi.fn(async (key: string) => reqCookies.get(key) ?? null),
+        getSessionItem: vi.fn(
+          async (key: string) => reqCookies.get(key) ?? null,
+        ),
         setSessionItem: vi.fn(async (key: string, value: unknown) => {
           const serialized =
             typeof value === "object" ? JSON.stringify(value) : String(value);
@@ -496,19 +501,23 @@ describe("callback — post-exchange step-up validation", () => {
           name === "Set-Cookie" ? setCookie : undefined,
         setHeader: (name: string, value: string | string[]) => {
           if (name === "Set-Cookie") {
-            setCookie = Array.isArray(value) ? value.map(String) : [String(value)];
+            setCookie = Array.isArray(value)
+              ? value.map(String)
+              : [String(value)];
           }
         },
       },
       kindeClient: {
-        handleRedirectToApp: vi.fn(async (session: {
-          setSessionItem: (k: string, v: unknown) => Promise<void>;
-        }) => {
-          // Writes only to Set-Cookie via setSessionItem — req cookies stay stale.
-          await session.setSessionItem("access_token", strongToken);
-          await session.setSessionItem("id_token", strongToken);
-          await session.setSessionItem("refresh_token", "new.refresh");
-        }),
+        handleRedirectToApp: vi.fn(
+          async (session: {
+            setSessionItem: (k: string, v: unknown) => Promise<void>;
+          }) => {
+            // Writes only to Set-Cookie via setSessionItem — req cookies stay stale.
+            await session.setSessionItem("access_token", strongToken);
+            await session.setSessionItem("id_token", strongToken);
+            await session.setSessionItem("refresh_token", "new.refresh");
+          },
+        ),
       },
       redirect: vi.fn((url: string) => ({ redirected: url })),
       json: vi.fn(),

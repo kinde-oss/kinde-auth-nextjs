@@ -143,8 +143,10 @@ const allowedPostLoginUrl = (
 const resolvePostAuthRedirect = async (
   routerClient: RouterClient,
 ): Promise<{ url: URL; consumedPostLoginRedirect: boolean }> => {
-  const postLoginRedirectURLFromMemory = (await routerClient.sessionManager
-    .getSessionItem("post_login_redirect_url")) as string | null;
+  const postLoginRedirectURLFromMemory =
+    (await routerClient.sessionManager.getSessionItem(
+      "post_login_redirect_url",
+    )) as string | null;
 
   if (postLoginRedirectURLFromMemory) {
     await routerClient.sessionManager.removeSessionItem(
@@ -318,14 +320,12 @@ export const callback = async (routerClient: RouterClient) => {
   )) as string | null;
   const previousRefreshToken =
     (await routerClient.sessionManager.getSessionItem("refresh_token")) as
-      | string
-      | null;
+      string | null;
   const previousAccessTokenPayload =
     await routerClient.sessionManager.getSessionItem("access_token_payload");
   const previousIdTokenPayload =
     await routerClient.sessionManager.getSessionItem("id_token_payload");
-  const previousUser =
-    await routerClient.sessionManager.getSessionItem("user");
+  const previousUser = await routerClient.sessionManager.getSessionItem("user");
   const hadPreviousSession = Boolean(
     previousAccessToken || previousRefreshToken,
   );
@@ -378,8 +378,7 @@ export const callback = async (routerClient: RouterClient) => {
       pagesRes,
     );
 
-    const refreshMissing =
-      Boolean(previousRefreshToken) && !newRefreshToken;
+    const refreshMissing = Boolean(previousRefreshToken) && !newRefreshToken;
 
     const contextOk =
       !refreshMissing &&

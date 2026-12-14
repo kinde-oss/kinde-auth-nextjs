@@ -20,7 +20,9 @@ describe("readPendingSessionCookie", () => {
       "access_token=part0; Path=/",
       "access_token1=part1; Path=/",
     ];
-    expect(readPendingSessionCookie(headers, "access_token")).toBe("part0part1");
+    expect(readPendingSessionCookie(headers, "access_token")).toBe(
+      "part0part1",
+    );
   });
 
   it("returns undefined when the cookie was not written", () => {
@@ -31,7 +33,10 @@ describe("readPendingSessionCookie", () => {
 
   it("returns empty string when cleared", () => {
     expect(
-      readPendingSessionCookie("access_token=; Path=/; Max-Age=0", "access_token"),
+      readPendingSessionCookie(
+        "access_token=; Path=/; Max-Age=0",
+        "access_token",
+      ),
     ).toBe("");
   });
 });
