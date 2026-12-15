@@ -48,6 +48,16 @@ export const sessionManager = async (
 export const appRouterSessionManager = (cookieStore, persistent = true) => {
   const sessionState = { persistent };
 
+  // Expire with the same Domain/Path used on set. Bare cookieStore.delete()
+  // is host-only and will not clear cookies written with cookieDomain.
+  const expireCookie = (key) => {
+    cookieStore.set(key, "", {
+      domain: config.cookieDomain ? config.cookieDomain : undefined,
+      maxAge: 0,
+      ...GLOBAL_COOKIE_OPTIONS,
+    });
+  };
+
   return {
     get persistent() {
       return sessionState.persistent;
@@ -91,7 +101,7 @@ export const appRouterSessionManager = (cookieStore, persistent = true) => {
         .map((c) => c.name)
         .forEach((key) => {
           if (key.startsWith(`${String(itemKey)}`)) {
-            cookieStore.delete(key);
+            expireCookie(key);
           }
         });
       if (itemValue !== undefined) {
@@ -119,7 +129,7 @@ export const appRouterSessionManager = (cookieStore, persistent = true) => {
         .map((c) => c.name)
         .forEach((key) => {
           if (key.startsWith(`${String(itemKey)}`)) {
-            cookieStore.delete(key);
+            expireCookie(key);
           }
         });
     },
@@ -132,11 +142,7 @@ export const appRouterSessionManager = (cookieStore, persistent = true) => {
         .map((c) => c.name)
         .forEach((key) => {
           if (isKindeSessionCookieName(key)) {
-            cookieStore.set(key, "", {
-              domain: config.cookieDomain ? config.cookieDomain : undefined,
-              maxAge: 0,
-              ...GLOBAL_COOKIE_OPTIONS,
-            });
+            expireCookie(key);
           }
         });
     },
@@ -263,29 +269,31 @@ export const pageRouterSessionManager = (req, res, persistent = true) => {
         cookies = [cookies.toString()];
       }
 
-      if (req.cookies[itemKey] !== undefined) {
-        cookies.push(
-          cookie.serialize(itemKey, "", {
-            domain: config.cookieDomain ? config.cookieDomain : undefined,
-            maxAge: -1,
-            ...GLOBAL_COOKIE_OPTIONS,
-          }),
-        );
-      }
+      const prefix = String(itemKey);
+      const namesToExpire = new Set(
+        Object.keys(req.cookies).filter((name) => name.startsWith(prefix)),
+      );
+      cookies.forEach((headerValue) => {
+        const cookieName = String(headerValue).split("=")[0];
+        if (cookieName.startsWith(prefix)) {
+          namesToExpire.add(cookieName);
+        }
+      });
 
-      res?.setHeader("Set-Cookie", [
-        ...cookies.map((c) => {
-          if (c.startsWith(`${itemKey}`)) {
-            return cookie.serialize(c.split("=")[0], "", {
-              domain: config.cookieDomain ? config.cookieDomain : undefined,
-              maxAge: -1,
-              ...GLOBAL_COOKIE_OPTIONS,
-            });
-          } else {
-            return c;
-          }
+      const retainedHeaders = cookies.filter((headerValue) => {
+        const cookieName = String(headerValue).split("=")[0];
+        return !cookieName.startsWith(prefix);
+      });
+
+      const clearingCookies = [...namesToExpire].map((name) =>
+        cookie.serialize(name, "", {
+          domain: config.cookieDomain ? config.cookieDomain : undefined,
+          maxAge: -1,
+          ...GLOBAL_COOKIE_OPTIONS,
         }),
-      ]);
+      );
+
+      res?.setHeader("Set-Cookie", [...retainedHeaders, ...clearingCookies]);
     },
 
     destroySession: async () => {

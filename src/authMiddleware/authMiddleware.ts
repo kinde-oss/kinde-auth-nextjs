@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildStepUpChallenge, type AcrValue } from "@kinde/js-utils";
 import { config, routes } from "../config/index";
 import { KindeAccessToken, KindeIdToken } from "../types";
 import { jwtDecoder } from "@kinde/jwt-decoder";
@@ -16,6 +17,18 @@ import { buildAuthRedirectUrl } from "../utils/buildAuthRedirectUrl";
 import { refreshTokensSingleFlight } from "../utils/refreshTokensSingleFlight";
 import { shouldClearSessionForRefreshError } from "../utils/staleRefreshTokenGuard";
 import { clearSessionCookiesOnResponse } from "../utils/clearSessionCookiesOnResponse";
+import { tokensMeetAuthenticationContext } from "../utils/stepUp/authenticationContext";
+import {
+  STEP_UP_ATTEMPT_COOKIE,
+  currentRoute,
+  isRecentStepUpAttempt,
+  stepUpAttemptCookieOptions,
+} from "../utils/stepUp/attempt";
+import { buildStepUpRedirectUrl } from "../utils/stepUp/buildStepUpRedirectUrl";
+import {
+  canonicalizeAttemptRoute,
+  toSafeReturnPath,
+} from "../utils/stepUp/returnPath";
 
 /**
  * Handles invitation code redirect logic.
@@ -94,7 +107,21 @@ const handleMiddleware = async (req, options, onSuccess) => {
   const hasInvitationCode = !!invitationCode?.trim();
   const isReturnToCurrentPage = options?.isReturnToCurrentPage;
   const orgCode: string | undefined = options?.orgCode;
+  const stepUpAcr: AcrValue | undefined = options?.acr;
+  const stepUpMaxAge: number | undefined = options?.maxAge;
+  const requiresStepUp = stepUpAcr !== undefined || stepUpMaxAge !== undefined;
+  if (
+    requiresStepUp &&
+    stepUpMaxAge !== undefined &&
+    (!Number.isInteger(stepUpMaxAge) || stepUpMaxAge <= 0)
+  ) {
+    throw new Error(
+      "withAuth requires maxAge to be a positive integer number of seconds. Use stepUp({ maxAge: 0 }) for a one-shot re-authentication.",
+    );
+  }
+  const stepUpFallbackPath: string = options?.stepUpFallbackPath || "/";
   const loginPage = options?.loginPage || `${config.apiPath}/${routes.login}`;
+  const stepUpPage = `${config.apiPath}/${routes.stepUp}`;
   const callbackPage = `${config.apiPath}/kinde_callback`;
   const registerPage = `${config.apiPath}/${routes.register}`;
   const setupPage = `${config.apiPath}/${routes.setup}`;
@@ -102,6 +129,7 @@ const handleMiddleware = async (req, options, onSuccess) => {
   // Let the auth SDK's own routes through without any checks.
   if (
     loginPage == pathname ||
+    stepUpPage == pathname ||
     callbackPage == pathname ||
     registerPage == pathname ||
     setupPage == pathname
@@ -118,12 +146,22 @@ const handleMiddleware = async (req, options, onSuccess) => {
 
   // Build the URL to send unauthenticated users to, including any optional
   // org_code and post_login_redirect_url query parameters.
-  const authRedirectUrl = buildAuthRedirectUrl(loginPage, {
+  // When the route requires ACR / maxAge, cold-start with login-with-ACR.
+  let authRedirectUrl = buildAuthRedirectUrl(loginPage, {
     orgCode,
-    isReturnToCurrentPage,
+    isReturnToCurrentPage: isReturnToCurrentPage || requiresStepUp,
     pathname,
     search,
   });
+  if (requiresStepUp) {
+    authRedirectUrl = buildStepUpRedirectUrl(loginPage, {
+      acr: stepUpAcr,
+      maxAge: stepUpMaxAge,
+      returnTo: `${pathname}${search ?? ""}`,
+      orgCode,
+      asLogin: true,
+    });
+  }
 
   if (hasInvitationCode) {
     return handleInvitationCodeRedirect(
@@ -316,6 +354,151 @@ const handleMiddleware = async (req, options, onSuccess) => {
       );
     }
     return authRedirect(req, authRedirectUrl, options?.redirectURLBase);
+  }
+
+  // Step-up: signed-in but missing required ACR / freshness.
+  if (requiresStepUp) {
+    const requirement = { acr: stepUpAcr, maxAge: stepUpMaxAge };
+    const meets = await tokensMeetAuthenticationContext(
+      { idToken: idTokenValue, accessToken: accessTokenValue },
+      requirement,
+    );
+
+    if (!meets) {
+      const route = currentRoute(pathname, search);
+      const attemptCookie = req.cookies?.get?.(STEP_UP_ATTEMPT_COOKIE)?.value;
+      const redirectBase = options?.redirectURLBase || config.redirectURL;
+
+      const copyRespCookies = (response: NextResponse): NextResponse => {
+        resp.cookies.getAll().forEach((cookie) => {
+          response.cookies.set(cookie.name, cookie.value, { ...cookie });
+        });
+        return response;
+      };
+
+      if (isRecentStepUpAttempt(attemptCookie, route)) {
+        if (config.isDebugMode) {
+          console.log(
+            "authMiddleware: step-up still unmet after recent attempt, fallback",
+          );
+        }
+        if (shouldReturnUnauthorizedJson(req)) {
+          // 403 stops handleStepUpChallenge auto-retry (it only acts on 401),
+          // but still expose the RFC 9470 challenge for clients that read it.
+          const challenge = buildStepUpChallenge({
+            acr: stepUpAcr,
+            maxAge: stepUpMaxAge,
+          });
+          return copyRespCookies(
+            NextResponse.json(
+              {
+                ...challenge.body,
+                statusCode: 403,
+                message: "Step-up authentication required",
+              },
+              {
+                status: 403,
+                headers: challenge.headers,
+              },
+            ),
+          );
+        }
+
+        // Keep the attempt cookie so revisiting the protected route does not
+        // restart /step_up. If fallback === current route, escape to site root
+        // with an error query — unless the protected route is already `/`
+        // (terminal 403; redirecting would loop).
+        const fallbackSafe =
+          toSafeReturnPath(stepUpFallbackPath, redirectBase) ??
+          (() => {
+            try {
+              const resolved = new URL(stepUpFallbackPath, redirectBase);
+              return `${resolved.pathname}${resolved.search}` || "/";
+            } catch {
+              return "/";
+            }
+          })();
+        const fallbackSameRoute =
+          canonicalizeAttemptRoute(fallbackSafe) ===
+          canonicalizeAttemptRoute(route);
+
+        if (fallbackSameRoute) {
+          const escape = new URL(redirectBase);
+          if (
+            canonicalizeAttemptRoute(escape.pathname) ===
+            canonicalizeAttemptRoute(route)
+          ) {
+            const challenge = buildStepUpChallenge({
+              acr: stepUpAcr,
+              maxAge: stepUpMaxAge,
+            });
+            return copyRespCookies(
+              NextResponse.json(
+                {
+                  ...challenge.body,
+                  statusCode: 403,
+                  message: "Step-up authentication required",
+                },
+                {
+                  status: 403,
+                  headers: challenge.headers,
+                },
+              ),
+            );
+          }
+          escape.searchParams.set("error", "unmet_authentication_requirements");
+          escape.searchParams.set(
+            "error_description",
+            "Step-up was attempted but the required authentication context is still unmet.",
+          );
+          return copyRespCookies(NextResponse.redirect(escape));
+        }
+
+        return copyRespCookies(
+          NextResponse.redirect(new URL(stepUpFallbackPath, redirectBase)),
+        );
+      }
+
+      if (config.isDebugMode) {
+        console.log("authMiddleware: context unmet, redirecting to step_up");
+      }
+
+      if (shouldReturnUnauthorizedJson(req)) {
+        // Same RFC 9470 challenge as protectApi so handleStepUpChallenge works.
+        const challenge = buildStepUpChallenge({
+          acr: stepUpAcr,
+          maxAge: stepUpMaxAge,
+        });
+        return copyRespCookies(
+          NextResponse.json(challenge.body, {
+            status: challenge.status,
+            headers: challenge.headers,
+          }),
+        );
+      }
+
+      // Do not stamp step_up_attempt here — /step_up marks it after support
+      // checks so a failed step_up cannot poison the next visit for 10m.
+      // Use the raw path for returnTo so legitimate query params are kept.
+      const stepUpRedirectUrl = buildStepUpRedirectUrl(stepUpPage, {
+        acr: stepUpAcr,
+        maxAge: stepUpMaxAge,
+        returnTo: `${pathname}${search ?? ""}` || undefined,
+        orgCode,
+      });
+      return copyRespCookies(
+        NextResponse.redirect(new URL(stepUpRedirectUrl, redirectBase)),
+      );
+    }
+
+    // Context met — clear a prior attempt marker if present.
+    if (req.cookies?.get?.(STEP_UP_ATTEMPT_COOKIE)) {
+      resp.cookies.set(
+        STEP_UP_ATTEMPT_COOKIE,
+        "",
+        stepUpAttemptCookieOptions(0),
+      );
+    }
   }
 
   // Awaited so that an async isAuthorized callback is judged on its resolved

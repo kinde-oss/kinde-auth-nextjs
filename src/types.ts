@@ -14,6 +14,12 @@ export type KindeProperty = { t: "b" | "s" | "i"; value: unknown };
 export type KindeAccessToken = {
   aud: string[];
   azp: string;
+  /** Present after MFA / passkey authentication when step-up is enabled. */
+  acr?: "mfa" | "phr";
+  /** Authentication method references (informational). */
+  amr?: string[];
+  /** Seconds since epoch of last active authentication, when available. */
+  auth_time?: number;
   email?: string;
   exp: number;
   feature_flags: Record<string, KindeFlagRaw>;
@@ -96,6 +102,10 @@ type KindeTokenUserProperties = {
 export type KindeIdToken = {
   at_hash: string;
   aud: string[];
+  /** Present after MFA / passkey authentication when step-up is enabled. */
+  acr?: "mfa" | "phr";
+  /** Authentication method references (informational). */
+  amr?: string[];
   auth_time: number;
   azp: string;
   email: string;

@@ -3,6 +3,7 @@ import { getHeaders } from "../utils/getHeaders";
 import { isPreFetch } from "../utils/isPreFetch";
 import validateState from "../utils/validateState";
 import { config } from "../config/index";
+import { clearStepUpRequest } from "../utils/stepUp/session";
 
 /**
  *
@@ -14,11 +15,16 @@ export const register = async (routerClient: RouterClient) => {
     return routerClient.noContent();
   }
 
+  // Drop abandoned step-up markers so callback does not validate this
+  // registration against a prior ACR / max_age request.
+  await clearStepUpRequest(routerClient.sessionManager);
+
   const authUrl = await routerClient.kindeClient.register(
     routerClient.sessionManager,
     {
       authUrlParams: {
         ...Object.fromEntries(routerClient.searchParams),
+        // Preserve pre-step-up register behaviour.
         supports_reauth: "true",
       },
     },

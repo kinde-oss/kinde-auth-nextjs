@@ -21,14 +21,24 @@ vi.mock("../../src/config/index", () => ({
   config: {
     apiPath: "/api/auth",
     redirectURL: "http://localhost:3000",
+    issuerURL: "https://example.kinde.com",
     isDebugMode: false,
   },
   routes: {
     login: "login",
     register: "register",
     setup: "setup",
+    stepUp: "step_up",
   },
 }));
+
+vi.mock("@kinde/js-utils", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@kinde/js-utils")>();
+  return {
+    ...actual,
+    isStepUpSupported: vi.fn().mockResolvedValue(true),
+  };
+});
 
 vi.mock("../../src/utils/getAccessToken", () => ({
   getAccessToken: vi.fn().mockResolvedValue(null),
@@ -460,5 +470,249 @@ describe("authMiddleware — refresh single-flight + cookie clear policy", () =>
       "new_refresh",
       expect.any(Object),
     );
+  });
+});
+
+describe("authMiddleware — step-up options", () => {
+  const now = Math.floor(Date.now() / 1000);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockIsTokenExpired.mockReturnValue(false);
+    mockIsPublicPathMatch.mockReturnValue(false);
+    mockGetAccessToken.mockResolvedValue("access.jwt");
+    mockGetIdToken.mockResolvedValue("id.jwt");
+    mockSessionManager.mockResolvedValue({
+      getSessionItem: vi.fn().mockResolvedValue("refresh_token_abc"),
+    } as any);
+    (NextResponse.redirect as any).mockReturnValue(redirectResponse);
+    (NextResponse.next as any).mockReturnValue(nextResponse);
+    (NextResponse.json as any).mockReturnValue({
+      status: 401,
+      cookies: { set: vi.fn(), getAll: vi.fn(() => []) },
+    });
+  });
+
+  it("sends unauthenticated users to login with acr_values (cold start)", async () => {
+    mockGetAccessToken.mockResolvedValue(null);
+    mockGetIdToken.mockResolvedValue(null);
+
+    const req = makeRequest("GET", "http://localhost:3000/payouts");
+    await withAuth({ acr: "mfa", maxAge: 300 })(req);
+
+    expect(NextResponse.redirect).toHaveBeenCalled();
+    const redirectArg = (NextResponse.redirect as any).mock.calls[0][0];
+    const url = redirectArg instanceof URL ? redirectArg : new URL(redirectArg);
+    expect(url.pathname).toBe("/api/auth/login");
+    expect(url.searchParams.get("acr_values")).toBe("mfa");
+    expect(url.searchParams.get("max_age")).toBe("300");
+    expect(url.searchParams.get("post_login_redirect_url")).toBe("/payouts");
+  });
+
+  it("redirects signed-in users who lack ACR to step_up without stamping attempt", async () => {
+    mockJwtDecoder
+      .mockReturnValueOnce({
+        // access token
+        iss: "https://example.kinde.com",
+        sub: "user",
+      })
+      .mockReturnValueOnce({
+        // id token — single factor
+        iss: "https://example.kinde.com",
+        auth_time: now,
+        sub: "user",
+      });
+
+    const req = makeRequest("GET", "http://localhost:3000/payouts");
+    await withAuth({ acr: "mfa" })(req);
+
+    const redirectArg = (NextResponse.redirect as any).mock.calls[0][0];
+    const url = redirectArg instanceof URL ? redirectArg : new URL(redirectArg);
+    expect(url.pathname).toBe("/api/auth/step_up");
+    expect(url.searchParams.get("acr")).toBe("mfa");
+    expect(url.searchParams.get("post_login_redirect_url")).toBe("/payouts");
+    // Attempt cookie is stamped by /step_up after support checks, not here.
+    expect(redirectResponse.cookies.set).not.toHaveBeenCalledWith(
+      "step_up_attempt",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("sends to fallback when a recent step-up attempt is still unmet", async () => {
+    mockJwtDecoder
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        sub: "user",
+      })
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        auth_time: now,
+        sub: "user",
+      });
+
+    const req = makeRequest("GET", "http://localhost:3000/payouts");
+    (req as any).cookies.get = vi.fn((name: string) =>
+      name === "step_up_attempt"
+        ? {
+            value: JSON.stringify({
+              route: "/payouts",
+              at: Date.now() - 1000,
+            }),
+          }
+        : null,
+    );
+
+    await withAuth({ acr: "mfa", stepUpFallbackPath: "/settings" })(req);
+
+    const redirectArg = (NextResponse.redirect as any).mock.calls[0][0];
+    const url = redirectArg instanceof URL ? redirectArg : new URL(redirectArg);
+    expect(url.pathname).toBe("/settings");
+    // Keep the attempt cookie so revisiting /payouts does not restart step_up.
+    expect(redirectResponse.cookies.set).not.toHaveBeenCalledWith(
+      "step_up_attempt",
+      "",
+      expect.anything(),
+    );
+  });
+
+  it("escapes to site root when fallback path equals the protected route", async () => {
+    mockJwtDecoder
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        sub: "user",
+      })
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        auth_time: now,
+        sub: "user",
+      });
+
+    const req = makeRequest("GET", "http://localhost:3000/payouts");
+    (req as any).cookies.get = vi.fn((name: string) =>
+      name === "step_up_attempt"
+        ? {
+            value: JSON.stringify({
+              route: "/payouts",
+              at: Date.now() - 1000,
+            }),
+          }
+        : null,
+    );
+
+    await withAuth({ acr: "mfa", stepUpFallbackPath: "/payouts" })(req);
+
+    const redirectArg = (NextResponse.redirect as any).mock.calls[0][0];
+    const url = redirectArg instanceof URL ? redirectArg : new URL(redirectArg);
+    expect(url.pathname).toBe("/");
+    expect(url.searchParams.get("error")).toBe(
+      "unmet_authentication_requirements",
+    );
+  });
+
+  it("returns terminal 403 when the protected route is already the site root", async () => {
+    const forbiddenResponse = {
+      status: 403,
+      cookies: { set: vi.fn(), getAll: vi.fn(() => []) },
+    };
+    (NextResponse.json as any).mockReturnValue(forbiddenResponse);
+
+    mockJwtDecoder
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        sub: "user",
+      })
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        auth_time: now,
+        sub: "user",
+      });
+
+    const req = makeRequest("GET", "http://localhost:3000/");
+    (req as any).cookies.get = vi.fn((name: string) =>
+      name === "step_up_attempt"
+        ? {
+            value: JSON.stringify({
+              route: "/",
+              at: Date.now() - 1000,
+            }),
+          }
+        : null,
+    );
+
+    const result = await withAuth({ acr: "mfa", stepUpFallbackPath: "/" })(req);
+
+    expect(NextResponse.redirect).not.toHaveBeenCalled();
+    expect(NextResponse.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statusCode: 403,
+        error: "insufficient_user_authentication",
+      }),
+      expect.objectContaining({ status: 403 }),
+    );
+    expect(result).toBe(forbiddenResponse);
+  });
+
+  it("allows the request when the session already meets the requirement", async () => {
+    mockJwtDecoder
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        acr: "mfa",
+        sub: "user",
+      })
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        acr: "mfa",
+        auth_time: now,
+        sub: "user",
+      });
+
+    const req = makeRequest("GET", "http://localhost:3000/payouts");
+    const result = await withAuth({ acr: "mfa", maxAge: 300 })(req);
+
+    expect(NextResponse.redirect).not.toHaveBeenCalled();
+    expect(result).toBe(nextResponse);
+  });
+
+  it("returns RFC 9470 WWW-Authenticate for JSON requests when context is unmet", async () => {
+    const challengeResponse = {
+      status: 401,
+      kind: "step-up-challenge",
+      cookies: { set: vi.fn(), getAll: vi.fn(() => []) },
+    };
+    (NextResponse.json as any).mockReturnValue(challengeResponse);
+
+    mockJwtDecoder
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        sub: "user",
+      })
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        auth_time: now,
+        sub: "user",
+      });
+
+    const req = makeRequest("GET", "http://localhost:3000/payouts", {
+      Accept: "application/json",
+    });
+    const result = await withAuth({ acr: "mfa", maxAge: 300 })(req);
+
+    expect(NextResponse.redirect).not.toHaveBeenCalled();
+    expect(NextResponse.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: "insufficient_user_authentication",
+      }),
+      expect.objectContaining({
+        status: 401,
+        headers: expect.objectContaining({
+          "WWW-Authenticate": expect.stringContaining(
+            "insufficient_user_authentication",
+          ),
+          "Access-Control-Expose-Headers": "WWW-Authenticate",
+        }),
+      }),
+    );
+    expect(result).toBe(challengeResponse);
   });
 });
