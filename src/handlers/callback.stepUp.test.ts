@@ -191,6 +191,8 @@ describe("callback — step-up terminal errors", () => {
       "https://app.example.com",
     );
     expect(routerClient._session.has("access_token")).toBe(true);
+    // Markers must stay so a forged error cannot disable the real exchange.
+    expect(routerClient._session.has("step_up_acr")).toBe(true);
   });
 
   it("still redirects other errors to login", async () => {
@@ -217,16 +219,19 @@ describe("callback — post-exchange step-up validation", () => {
   it("restores prior AT/IT/payloads, keeps new RT, and allows relative returnTo against absolute regex", async () => {
     config.postLoginAllowedURLRegex = "^https://app\\.example\\.com/";
     const now = Math.floor(Date.now() / 1000);
-    const weakToken = fakeJwt({ acr: null, auth_time: now });
+    // Same verified sub so a rotated RT is retained after rollback.
+    const previousAccess = fakeJwt({ sub: "user-1" });
+    const previousId = fakeJwt({ sub: "user-1", acr: null });
+    const weakToken = fakeJwt({ sub: "user-1", acr: null, auth_time: now });
 
     const routerClient = makeRouterClient({
       search: "code=abc&state=xyz",
       sessionItems: {
-        access_token: "previous.access",
-        id_token: "previous.id",
+        access_token: previousAccess,
+        id_token: previousId,
         refresh_token: "previous.refresh",
-        access_token_payload: { sub: "prev" },
-        id_token_payload: { sub: "prev", acr: null },
+        access_token_payload: { sub: "user-1" },
+        id_token_payload: { sub: "user-1", acr: null },
         user: { id: "kp_prev" },
         // Relative path must still match an absolute allowlist after resolve.
         post_login_redirect_url: "/payouts",
@@ -237,21 +242,21 @@ describe("callback — post-exchange step-up validation", () => {
         access_token: weakToken,
         id_token: weakToken,
         refresh_token: "new.refresh",
-        access_token_payload: { sub: "new" },
-        id_token_payload: { sub: "new", acr: null },
-        user: { id: "kp_new" },
+        access_token_payload: { sub: "user-1" },
+        id_token_payload: { sub: "user-1", acr: null },
+        user: { id: "kp_prev" },
       },
     });
 
     await callback(routerClient as never);
 
-    expect(routerClient._session.get("access_token")).toBe("previous.access");
-    expect(routerClient._session.get("id_token")).toBe("previous.id");
+    expect(routerClient._session.get("access_token")).toBe(previousAccess);
+    expect(routerClient._session.get("id_token")).toBe(previousId);
     expect(routerClient._session.get("access_token_payload")).toEqual({
-      sub: "prev",
+      sub: "user-1",
     });
     expect(routerClient._session.get("user")).toEqual({ id: "kp_prev" });
-    // Keep rotated refresh token from the exchange.
+    // Keep rotated refresh token when subjects match.
     expect(routerClient._session.get("refresh_token")).toBe("new.refresh");
     expect(routerClient._session.has("step_up_acr")).toBe(false);
 
@@ -262,6 +267,31 @@ describe("callback — post-exchange step-up validation", () => {
     expect(url.searchParams.get("error")).toBe(
       "unmet_authentication_requirements",
     );
+  });
+
+  it("restores previous RT when prior session is refresh-only (unverified subject)", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const weakToken = fakeJwt({ sub: "user-2", auth_time: now });
+
+    const routerClient = makeRouterClient({
+      search: "code=abc&state=xyz",
+      sessionItems: {
+        refresh_token: "previous.refresh",
+        post_login_redirect_url: "/home",
+        step_up_acr: "mfa",
+        step_up_started_at: String(now - 10),
+      },
+      afterExchange: {
+        access_token: weakToken,
+        id_token: weakToken,
+        refresh_token: "new.refresh",
+      },
+    });
+
+    await callback(routerClient as never);
+
+    expect(routerClient._session.get("refresh_token")).toBe("previous.refresh");
+    expect(routerClient._session.has("access_token")).toBe(false);
   });
 
   it("rejects disallowed returnTo on context failure (open-redirect guard)", async () => {
@@ -426,13 +456,15 @@ describe("callback — post-exchange step-up validation", () => {
 
   it("rolls back when past-TTL markers remain and returned context is weak", async () => {
     const now = Math.floor(Date.now() / 1000);
-    const weakToken = fakeJwt({ auth_time: now });
+    const previousAccess = fakeJwt({ sub: "user-1" });
+    const previousId = fakeJwt({ sub: "user-1" });
+    const weakToken = fakeJwt({ sub: "user-1", auth_time: now });
 
     const routerClient = makeRouterClient({
       search: "code=abc&state=xyz",
       sessionItems: {
-        access_token: "previous.access",
-        id_token: "previous.id",
+        access_token: previousAccess,
+        id_token: previousId,
         refresh_token: "previous.refresh",
         post_login_redirect_url: "/home",
         step_up_acr: "mfa",
@@ -447,7 +479,7 @@ describe("callback — post-exchange step-up validation", () => {
 
     await callback(routerClient as never);
 
-    expect(routerClient._session.get("access_token")).toBe("previous.access");
+    expect(routerClient._session.get("access_token")).toBe(previousAccess);
     expect(routerClient._session.get("refresh_token")).toBe("new.refresh");
     const redirected = (routerClient.redirect as ReturnType<typeof vi.fn>).mock
       .calls[0][0] as string;

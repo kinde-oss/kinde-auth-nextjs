@@ -1,3 +1,5 @@
+"use client";
+
 import { config } from "../config/index";
 import { routes } from "../config";
 import { stepUp } from "../utils/stepUp/client";
@@ -56,9 +58,23 @@ export function StepUpLink({
     if (event.defaultPrevented) {
       return;
     }
-    // Without an explicit returnTo, navigate via stepUp() so the current
-    // path is captured at click time (same on SSR and CSR href otherwise).
+    // Without an explicit returnTo, capture the current path on an unmodified
+    // primary click targeting this window. Ctrl/Cmd-click and target=_blank
+    // keep the anchor default (href may omit returnTo — prefer passing returnTo).
     if (returnTo == null && typeof window !== "undefined") {
+      const isPrimaryUnmodified =
+        event.button === 0 &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !event.altKey;
+      const opensInSelf =
+        !anchorProps.target ||
+        anchorProps.target === "_self" ||
+        anchorProps.target === "";
+      if (!isPrimaryUnmodified || !opensInSelf) {
+        return;
+      }
       event.preventDefault();
       stepUp({
         acr,

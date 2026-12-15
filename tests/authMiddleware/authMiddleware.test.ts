@@ -487,7 +487,10 @@ describe("authMiddleware — step-up options", () => {
     } as any);
     (NextResponse.redirect as any).mockReturnValue(redirectResponse);
     (NextResponse.next as any).mockReturnValue(nextResponse);
-    (NextResponse.json as any).mockReturnValue({ status: 401 });
+    (NextResponse.json as any).mockReturnValue({
+      status: 401,
+      cookies: { set: vi.fn(), getAll: vi.fn(() => []) },
+    });
   });
 
   it("sends unauthenticated users to login with acr_values (cold start)", async () => {
@@ -629,6 +632,13 @@ describe("authMiddleware — step-up options", () => {
   });
 
   it("returns RFC 9470 WWW-Authenticate for JSON requests when context is unmet", async () => {
+    const challengeResponse = {
+      status: 401,
+      kind: "step-up-challenge",
+      cookies: { set: vi.fn(), getAll: vi.fn(() => []) },
+    };
+    (NextResponse.json as any).mockReturnValue(challengeResponse);
+
     mockJwtDecoder
       .mockReturnValueOnce({
         iss: "https://example.kinde.com",
@@ -660,6 +670,6 @@ describe("authMiddleware — step-up options", () => {
         }),
       }),
     );
-    expect(result).toBeDefined();
+    expect(result).toBe(challengeResponse);
   });
 });

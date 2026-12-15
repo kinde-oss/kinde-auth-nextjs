@@ -2,7 +2,8 @@ import type { AcrValue } from "@kinde/js-utils";
 
 /**
  * Builds `/api/auth/step_up` or `/api/auth/login` URLs with ACR / max_age and
- * an optional return path.
+ * an optional return path. Merges into any query already on `page` (e.g.
+ * `loginPage=/api/auth/login?connection_id=x`) and preserves a fragment.
  */
 export const buildStepUpRedirectUrl = (
   page: string,
@@ -22,24 +23,33 @@ export const buildStepUpRedirectUrl = (
     asLogin?: boolean;
   },
 ): string => {
-  const params = new URLSearchParams();
+  const base = "http://kinde.local";
+  const absolute = /^https?:\/\//i.test(page);
+  let url: URL;
+  try {
+    url = absolute ? new URL(page) : new URL(page, base);
+  } catch {
+    url = new URL(page.startsWith("/") ? page : `/${page}`, base);
+  }
 
   if (acr) {
-    params.set(asLogin ? "acr_values" : "acr", acr);
+    url.searchParams.set(asLogin ? "acr_values" : "acr", acr);
   }
 
   if (maxAge !== undefined) {
-    params.set("max_age", String(maxAge));
+    url.searchParams.set("max_age", String(maxAge));
   }
 
   if (orgCode) {
-    params.set("org_code", orgCode);
+    url.searchParams.set("org_code", orgCode);
   }
 
   if (returnTo) {
-    params.set("post_login_redirect_url", returnTo);
+    url.searchParams.set("post_login_redirect_url", returnTo);
   }
 
-  const query = params.toString();
-  return query ? `${page}?${query}` : page;
+  if (absolute) {
+    return url.toString();
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
 };

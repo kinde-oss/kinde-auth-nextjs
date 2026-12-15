@@ -37,6 +37,61 @@ describe("destroySession", () => {
     ]);
   });
 
+  it("App Router removeSessionItem expires with cookieDomain (not host-only delete)", async () => {
+    const cookieStore = {
+      getAll: () => [
+        { name: "step_up_acr" },
+        { name: "step_up_max_age" },
+        { name: "theme" },
+      ],
+      set: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    await appRouterSessionManager(cookieStore).removeSessionItem("step_up_acr");
+
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+    expect(cookieStore.set).toHaveBeenCalledWith(
+      "step_up_acr",
+      "",
+      expect.objectContaining({
+        domain: "example.com",
+        maxAge: 0,
+        path: "/",
+      }),
+    );
+    expect(cookieStore.set).not.toHaveBeenCalledWith(
+      "theme",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("Pages Router removeSessionItem expires split cookies with Domain", async () => {
+    const req = {
+      method: "GET",
+      cookies: {
+        step_up_acr: "mfa",
+        step_up_acr1: "chunk",
+        theme: "dark",
+      },
+    };
+    const res = new ServerResponse(req as IncomingMessage);
+
+    await pageRouterSessionManager(req, res).removeSessionItem("step_up_acr");
+
+    const headers = res.getHeader("Set-Cookie") as string[];
+    expect(headers.map((value) => value.split(";")[0]).sort()).toEqual([
+      "step_up_acr1=",
+      "step_up_acr=",
+    ]);
+    for (const header of headers) {
+      expect(header).toContain("Max-Age=-1");
+      expect(header).toContain("Domain=example.com");
+      expect(header).toContain("Path=/");
+    }
+  });
+
   it.each([
     { existing: "theme=dark; Path=/" },
     { existing: ["theme=dark; Path=/", "locale=en; Path=/"] },

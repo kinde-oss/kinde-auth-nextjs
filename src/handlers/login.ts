@@ -33,8 +33,14 @@ export const login = async (routerClient: RouterClient) => {
   // errors can report what was asked without restarting login.
   // Plain login clears any stale step_up_* markers so a later callback does
   // not validate/roll back against an old request.
-  const acrValues = routerClient.searchParams.get("acr_values");
-  const maxAgeRaw = routerClient.searchParams.get("max_age");
+  // Use the last duplicate query value so storage matches Object.fromEntries /
+  // authUrlParams (URLSearchParams last-wins).
+  const lastSearchParam = (name: string): string | null => {
+    const values = routerClient.searchParams.getAll(name);
+    return values.length > 0 ? values[values.length - 1] : null;
+  };
+  const acrValues = lastSearchParam("acr_values");
+  const maxAgeRaw = lastSearchParam("max_age");
   const isLoginWithAcr = Boolean(acrValues || maxAgeRaw != null);
 
   if (isLoginWithAcr) {
@@ -63,14 +69,19 @@ export const login = async (routerClient: RouterClient) => {
 
   // Always send supports_reauth (pre-step-up behaviour). ACR / max_age are
   // already present on the query when this is login-with-ACR.
+  const authUrlParams: Record<string, string> = {
+    ...Object.fromEntries(routerClient.searchParams),
+    supports_reauth: "true",
+  };
+  if (acrValues != null) {
+    authUrlParams.acr_values = acrValues;
+  }
+  if (maxAgeRaw != null) {
+    authUrlParams.max_age = maxAgeRaw;
+  }
   const authUrl = await routerClient.kindeClient.login(
     routerClient.sessionManager,
-    {
-      authUrlParams: {
-        ...Object.fromEntries(routerClient.searchParams),
-        supports_reauth: "true",
-      },
-    },
+    { authUrlParams },
   );
 
   const postLoginRedirectURL =

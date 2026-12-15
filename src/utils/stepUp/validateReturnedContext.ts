@@ -14,6 +14,10 @@ type TokenClaims = {
  * Whether the tokens returned after a step-up (or login-with-ACR) meet what
  * we asked for. `maxAge === 0` means "since step-up started", not literally
  * zero seconds old.
+ *
+ * Clock skew (`STEP_UP_CLOCK_SKEW_SECONDS`) applies to both bounds, including
+ * `maxAge === 0`: an `auth_time` up to that window before `stepUpStartedAt`
+ * can still pass (IdP / app clock drift).
  */
 export const returnedContextMeetsRequest = ({
   idToken,

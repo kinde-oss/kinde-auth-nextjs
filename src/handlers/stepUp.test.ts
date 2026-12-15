@@ -271,4 +271,20 @@ describe("stepUp handler", () => {
       expect.any(Object),
     );
   });
+
+  it("stores and forwards an explicit / return path instead of config", async () => {
+    configMock.postLoginRedirectURL = "/dashboard";
+    const routerClient = makeRouterClient({
+      search: "acr=mfa&post_login_redirect_url=%2F",
+    });
+
+    await stepUp(routerClient as never);
+
+    expect(routerClient._session.get("post_login_redirect_url")).toBe("/");
+    expect(cookieStoreMock.set).toHaveBeenCalledWith(
+      "step_up_attempt",
+      expect.stringContaining('"route":"/"'),
+      expect.any(Object),
+    );
+  });
 });

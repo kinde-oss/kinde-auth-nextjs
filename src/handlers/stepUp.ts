@@ -64,16 +64,15 @@ export const stepUp = async (routerClient: RouterClient) => {
       : new Error("stepUp requires acr or maxAge.");
   }
 
-  // Explicit query returnTo drives the loop-guard stamp (must match protect /
-  // middleware route). Config fallback is only for where we redirect the user.
+  // Explicit query returnTo (including "/") drives loop-guard + storage.
+  // Config fallback is only when the query param is omitted.
   const queryReturn = routerClient.getSearchParam("post_login_redirect_url");
+  const hasExplicitReturn = queryReturn != null;
   const attemptReturnPath = cleanReturnPath(
-    typeof queryReturn === "string" ? queryReturn : undefined,
+    hasExplicitReturn ? queryReturn : undefined,
   );
   const postLoginRedirectURL = cleanReturnPath(
-    typeof queryReturn === "string" && queryReturn
-      ? queryReturn
-      : config.postLoginRedirectURL,
+    hasExplicitReturn ? queryReturn : config.postLoginRedirectURL,
   );
 
   const accessToken =
@@ -101,7 +100,7 @@ export const stepUp = async (routerClient: RouterClient) => {
     if (orgCode) {
       loginUrl.searchParams.set("org_code", orgCode);
     }
-    if (postLoginRedirectURL && postLoginRedirectURL !== "/") {
+    if (hasExplicitReturn || postLoginRedirectURL !== "/") {
       loginUrl.searchParams.set(
         "post_login_redirect_url",
         postLoginRedirectURL,
@@ -164,13 +163,14 @@ export const stepUp = async (routerClient: RouterClient) => {
     maxAgeParam,
   });
 
-  if (postLoginRedirectURL && postLoginRedirectURL !== "/") {
+  if (hasExplicitReturn || postLoginRedirectURL !== "/") {
+    // Store explicit "/" so callback does not fall back to config /dashboard.
     await routerClient.sessionManager.setSessionItem(
       "post_login_redirect_url",
       postLoginRedirectURL,
     );
   } else {
-    // Drop a stale return URL so config/"/" does not lose to an abandoned cookie.
+    // Drop a stale return URL so omitted returnTo does not reuse an old cookie.
     await routerClient.sessionManager.removeSessionItem(
       "post_login_redirect_url",
     );

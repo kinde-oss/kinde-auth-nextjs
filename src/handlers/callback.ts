@@ -130,7 +130,14 @@ const allowedPostLoginUrl = (
   }
 
   // Off-site: absolute href must match — never accept on path alone.
-  if (isPostLoginRedirectAllowed(resolved.href)) {
+  // Also accept an exact match of the raw absolute URL: `new URL` adds a
+  // trailing `/` to origin-only hrefs, which would break patterns like
+  // `^https://portal\.example\.com$`.
+  if (
+    isPostLoginRedirectAllowed(resolved.href) ||
+    (/^https?:\/\//i.test(postLoginRedirectURL) &&
+      isPostLoginRedirectAllowed(postLoginRedirectURL))
+  ) {
     return resolved;
   }
   return new URL(siteUrl);
@@ -198,8 +205,9 @@ const handleStepUpCallbackError = async (routerClient: RouterClient) => {
   )) as string | null;
 
   // CSRF: only honour the error when state matches what we stored.
+  // Do not clear step-up markers on mismatch — a forged error callback must
+  // not disable validation for the legitimate in-flight exchange.
   if (!oauthState || !storedState || oauthState !== storedState) {
-    await clearStepUpRequest(routerClient.sessionManager);
     return routerClient.redirect(routerClient.clientConfig.siteUrl);
   }
 
@@ -435,11 +443,11 @@ export const callback = async (routerClient: RouterClient) => {
         const previousSub =
           tokenSubject(previousIdToken) || tokenSubject(previousAccessToken);
         const newSub = tokenSubject(newIdToken) || tokenSubject(newAccessToken);
-        const subjectChanged =
-          previousSub != null && newSub != null && previousSub !== newSub;
-        // Keep a rotated RT only when it belongs to the same subject. A
-        // different account during step-up must not leave a foreign RT.
-        if (!newRefreshToken || subjectChanged) {
+        // Keep a rotated RT only when both subjects are known and equal.
+        // Refresh-only prior sessions (no AT/IT) cannot verify identity — restore.
+        const sameVerifiedSubject =
+          previousSub != null && newSub != null && previousSub === newSub;
+        if (!newRefreshToken || !sameVerifiedSubject) {
           await restoreToken("refresh_token", previousRefreshToken);
         }
         // else: leave newRefreshToken already written by handleRedirectToApp

@@ -110,9 +110,13 @@ const handleMiddleware = async (req, options, onSuccess) => {
   const stepUpAcr: AcrValue | undefined = options?.acr;
   const stepUpMaxAge: number | undefined = options?.maxAge;
   const requiresStepUp = stepUpAcr !== undefined || stepUpMaxAge !== undefined;
-  if (requiresStepUp && stepUpMaxAge === 0) {
+  if (
+    requiresStepUp &&
+    stepUpMaxAge !== undefined &&
+    (!Number.isInteger(stepUpMaxAge) || stepUpMaxAge <= 0)
+  ) {
     throw new Error(
-      "withAuth does not support maxAge: 0 (it would re-challenge forever). Use stepUp({ maxAge: 0 }) for a one-shot re-authentication, or set maxAge to a positive number of seconds.",
+      "withAuth requires maxAge to be a positive integer number of seconds. Use stepUp({ maxAge: 0 }) for a one-shot re-authentication.",
     );
   }
   const stepUpFallbackPath: string = options?.stepUpFallbackPath || "/";
@@ -365,6 +369,13 @@ const handleMiddleware = async (req, options, onSuccess) => {
       const attemptCookie = req.cookies?.get?.(STEP_UP_ATTEMPT_COOKIE)?.value;
       const redirectBase = options?.redirectURLBase || config.redirectURL;
 
+      const copyRespCookies = (response: NextResponse): NextResponse => {
+        resp.cookies.getAll().forEach((cookie) => {
+          response.cookies.set(cookie.name, cookie.value, { ...cookie });
+        });
+        return response;
+      };
+
       if (isRecentStepUpAttempt(attemptCookie, route)) {
         if (config.isDebugMode) {
           console.log(
@@ -378,48 +389,74 @@ const handleMiddleware = async (req, options, onSuccess) => {
             acr: stepUpAcr,
             maxAge: stepUpMaxAge,
           });
-          return NextResponse.json(
-            {
-              ...challenge.body,
-              statusCode: 403,
-              message: "Step-up authentication required",
-            },
-            {
-              status: 403,
-              headers: challenge.headers,
-            },
+          return copyRespCookies(
+            NextResponse.json(
+              {
+                ...challenge.body,
+                statusCode: 403,
+                message: "Step-up authentication required",
+              },
+              {
+                status: 403,
+                headers: challenge.headers,
+              },
+            ),
           );
         }
 
         // Keep the attempt cookie so revisiting the protected route does not
         // restart /step_up. If fallback === current route, escape to site root
-        // with an error query instead of looping.
+        // with an error query — unless the protected route is already `/`
+        // (terminal 403; redirecting would loop).
         const fallbackSafe =
-          toSafeReturnPath(stepUpFallbackPath, redirectBase) ?? "/";
+          toSafeReturnPath(stepUpFallbackPath, redirectBase) ??
+          (() => {
+            try {
+              const resolved = new URL(stepUpFallbackPath, redirectBase);
+              return `${resolved.pathname}${resolved.search}` || "/";
+            } catch {
+              return "/";
+            }
+          })();
         const fallbackSameRoute =
           canonicalizeAttemptRoute(fallbackSafe) ===
           canonicalizeAttemptRoute(route);
-        const fallbackTarget = fallbackSameRoute
-          ? (() => {
-              const escape = new URL(redirectBase);
-              escape.searchParams.set(
-                "error",
-                "unmet_authentication_requirements",
-              );
-              escape.searchParams.set(
-                "error_description",
-                "Step-up was attempted but the required authentication context is still unmet.",
-              );
-              return escape;
-            })()
-          : new URL(stepUpFallbackPath, redirectBase);
 
-        const fallback = NextResponse.redirect(fallbackTarget);
-        // Preserve any refreshed token cookies onto the fallback response.
-        resp.cookies.getAll().forEach((cookie) => {
-          fallback.cookies.set(cookie.name, cookie.value, { ...cookie });
-        });
-        return fallback;
+        if (fallbackSameRoute) {
+          const escape = new URL(redirectBase);
+          if (
+            canonicalizeAttemptRoute(escape.pathname) ===
+            canonicalizeAttemptRoute(route)
+          ) {
+            const challenge = buildStepUpChallenge({
+              acr: stepUpAcr,
+              maxAge: stepUpMaxAge,
+            });
+            return copyRespCookies(
+              NextResponse.json(
+                {
+                  ...challenge.body,
+                  statusCode: 403,
+                  message: "Step-up authentication required",
+                },
+                {
+                  status: 403,
+                  headers: challenge.headers,
+                },
+              ),
+            );
+          }
+          escape.searchParams.set("error", "unmet_authentication_requirements");
+          escape.searchParams.set(
+            "error_description",
+            "Step-up was attempted but the required authentication context is still unmet.",
+          );
+          return copyRespCookies(NextResponse.redirect(escape));
+        }
+
+        return copyRespCookies(
+          NextResponse.redirect(new URL(stepUpFallbackPath, redirectBase)),
+        );
       }
 
       if (config.isDebugMode) {
@@ -432,10 +469,12 @@ const handleMiddleware = async (req, options, onSuccess) => {
           acr: stepUpAcr,
           maxAge: stepUpMaxAge,
         });
-        return NextResponse.json(challenge.body, {
-          status: challenge.status,
-          headers: challenge.headers,
-        });
+        return copyRespCookies(
+          NextResponse.json(challenge.body, {
+            status: challenge.status,
+            headers: challenge.headers,
+          }),
+        );
       }
 
       // Do not stamp step_up_attempt here — /step_up marks it after support
@@ -447,13 +486,9 @@ const handleMiddleware = async (req, options, onSuccess) => {
         returnTo: `${pathname}${search ?? ""}` || undefined,
         orgCode,
       });
-      const stepUpResponse = NextResponse.redirect(
-        new URL(stepUpRedirectUrl, redirectBase),
+      return copyRespCookies(
+        NextResponse.redirect(new URL(stepUpRedirectUrl, redirectBase)),
       );
-      resp.cookies.getAll().forEach((cookie) => {
-        stepUpResponse.cookies.set(cookie.name, cookie.value, { ...cookie });
-      });
-      return stepUpResponse;
     }
 
     // Context met — clear a prior attempt marker if present.

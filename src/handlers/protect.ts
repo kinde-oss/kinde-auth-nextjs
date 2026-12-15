@@ -83,16 +83,50 @@ const resolveStepUpReturnPath = async (
   return (await relativePathFromTrustedHeaders()) ?? "/";
 };
 
-const absoluteFallbackUrl = (fallback: string): string =>
-  fallback.startsWith("http") ? fallback : `${siteUrl()}${fallback}`;
+/**
+ * Route key for matching `step_up_attempt` on API protection.
+ * Prefer explicit `postLoginRedirectURL` (same path stamped when step-up was
+ * started from a page); otherwise the request pathname+search.
+ */
+const resolveApiAttemptRoute = (
+  req: Request,
+  postLoginRedirectURL?: string,
+): string => {
+  const site = process.env.KINDE_SITE_URL || config.redirectURL;
+  if (postLoginRedirectURL) {
+    return toSafeReturnPath(postLoginRedirectURL, site) ?? "/";
+  }
+  try {
+    const url = new URL(req.url);
+    return canonicalizeAttemptRoute(`${url.pathname}${url.search}`);
+  } catch {
+    return "/";
+  }
+};
+
+/**
+ * Resolve step-up fallback against the site URL once.
+ * `new URL("settings", site)` yields `/settings` (unlike string concat).
+ */
+const resolveFallbackUrl = (fallback: string): URL => {
+  const site = siteUrl();
+  if (fallback.startsWith("//")) {
+    return new URL(site);
+  }
+  try {
+    return new URL(fallback, site.endsWith("/") ? site : `${site}/`);
+  } catch {
+    return new URL(site);
+  }
+};
 
 /** True when fallback would re-enter the same protected route (loop). */
 const fallbackTargetsSameRoute = (
   fallback: string,
   currentRoute: string,
 ): boolean => {
-  const site = siteUrl();
-  const fallbackPath = toSafeReturnPath(fallback, site) ?? "/";
+  const resolved = resolveFallbackUrl(fallback);
+  const fallbackPath = `${resolved.pathname}${resolved.search}` || "/";
   return (
     canonicalizeAttemptRoute(fallbackPath) ===
     canonicalizeAttemptRoute(currentRoute)
@@ -124,12 +158,16 @@ const redirectToAuth = async ({
 
   if (requiresStepUp) {
     const returnPath = await resolveStepUpReturnPath(postLoginRedirectURL);
+    // Explicit "/" must be forwarded so callback does not fall back to config.
     const relative = buildStepUpRedirectUrl(
       `${config.apiPath}/${routes.login}`,
       {
         acr,
         maxAge,
-        returnTo: returnPath === "/" ? undefined : returnPath,
+        returnTo:
+          postLoginRedirectURL != null || returnPath !== "/"
+            ? returnPath
+            : undefined,
         orgCode,
         asLogin: true,
       },
@@ -169,9 +207,12 @@ const hasRequiredPermission = async (
 };
 
 const assertStandingMaxAge = (maxAge: number | undefined) => {
-  if (maxAge === 0) {
+  if (maxAge === undefined) {
+    return;
+  }
+  if (!Number.isInteger(maxAge) || maxAge <= 0) {
     throw new Error(
-      "protectPage/protectApi do not support maxAge: 0 (it would re-challenge forever). Use stepUp({ maxAge: 0 }) for a one-shot re-authentication, or set maxAge to a positive number of seconds.",
+      "protectPage/protectApi require maxAge to be a positive integer number of seconds. Use stepUp({ maxAge: 0 }) for a one-shot re-authentication.",
     );
   }
 };
@@ -205,8 +246,17 @@ const enforceStepUpForPage = async (protectConfig: ProtectConfig) => {
 
   if (isRecentStepUpAttempt(attempt, route)) {
     if (fallbackTargetsSameRoute(fallback, route)) {
-      // Fallback would re-enter this page — surface error on site root instead.
+      // Fallback would re-enter this page — escape to site root with error,
+      // unless the protected route is already `/` (cannot escape without looping).
       const escape = new URL(siteUrl());
+      if (
+        canonicalizeAttemptRoute(escape.pathname) ===
+        canonicalizeAttemptRoute(route)
+      ) {
+        throw new Error(
+          "Step-up authentication required. Configure stepUpFallbackPath to a route that does not require the same ACR / maxAge.",
+        );
+      }
       escape.searchParams.set("error", "unmet_authentication_requirements");
       escape.searchParams.set(
         "error_description",
@@ -214,7 +264,7 @@ const enforceStepUpForPage = async (protectConfig: ProtectConfig) => {
       );
       redirect(escape.toString());
     }
-    redirect(absoluteFallbackUrl(fallback));
+    redirect(resolveFallbackUrl(fallback).toString());
   }
 
   const stepUpUrl = buildStepUpRedirectUrl(
@@ -222,7 +272,10 @@ const enforceStepUpForPage = async (protectConfig: ProtectConfig) => {
     {
       acr: protectConfig.acr,
       maxAge: protectConfig.maxAge,
-      returnTo: route === "/" ? undefined : route,
+      returnTo:
+        protectConfig.postLoginRedirectURL != null || route !== "/"
+          ? route
+          : undefined,
       orgCode: protectConfig.orgCode,
     },
   );
@@ -351,6 +404,27 @@ export const protectApi =
             acr: protectConfig.acr,
             maxAge: protectConfig.maxAge,
           });
+          // Match middleware: after a recent attempt for this route, return 403
+          // so handleStepUpChallenge (401-only) does not auto-retry forever.
+          const route = resolveApiAttemptRoute(
+            req,
+            protectConfig.postLoginRedirectURL,
+          );
+          const store = await cookies();
+          const attempt = store.get(STEP_UP_ATTEMPT_COOKIE)?.value;
+          if (isRecentStepUpAttempt(attempt, route)) {
+            return NextResponse.json(
+              {
+                ...challenge.body,
+                statusCode: 403,
+                message: "Step-up authentication required",
+              },
+              {
+                status: 403,
+                headers: challenge.headers,
+              },
+            );
+          }
           return NextResponse.json(challenge.body, {
             status: challenge.status,
             headers: challenge.headers,
