@@ -376,6 +376,28 @@ describe("protect helpers — step-up", () => {
     expect(outcome).not.toContain("/api/auth/step_up");
   });
 
+  it("protectPage returns a terminal error when the protected route is already /", async () => {
+    sessionMocks.hasAuthenticationContext.mockResolvedValue(false);
+    const { cookies } = await import("next/headers");
+    vi.mocked(cookies).mockResolvedValue({
+      get: vi.fn().mockReturnValue({
+        value: JSON.stringify({
+          route: "/",
+          at: Date.now() - 1000,
+        }),
+      }),
+      set: vi.fn(),
+    } as never);
+
+    await expect(
+      protectPage(() => "PAGE", {
+        acr: "mfa",
+        postLoginRedirectURL: "/",
+        stepUpFallbackPath: "/",
+      })({}),
+    ).rejects.toThrow(/stepUpFallbackPath/);
+  });
+
   it("protectApi allows the handler when context is met", async () => {
     sessionMocks.hasAuthenticationContext.mockResolvedValue(true);
     const result = await protectApi(async () => "HANDLER", { acr: "mfa" })(

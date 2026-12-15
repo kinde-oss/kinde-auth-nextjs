@@ -610,6 +610,49 @@ describe("authMiddleware — step-up options", () => {
     );
   });
 
+  it("returns terminal 403 when the protected route is already the site root", async () => {
+    const forbiddenResponse = {
+      status: 403,
+      cookies: { set: vi.fn(), getAll: vi.fn(() => []) },
+    };
+    (NextResponse.json as any).mockReturnValue(forbiddenResponse);
+
+    mockJwtDecoder
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        sub: "user",
+      })
+      .mockReturnValueOnce({
+        iss: "https://example.kinde.com",
+        auth_time: now,
+        sub: "user",
+      });
+
+    const req = makeRequest("GET", "http://localhost:3000/");
+    (req as any).cookies.get = vi.fn((name: string) =>
+      name === "step_up_attempt"
+        ? {
+            value: JSON.stringify({
+              route: "/",
+              at: Date.now() - 1000,
+            }),
+          }
+        : null,
+    );
+
+    const result = await withAuth({ acr: "mfa", stepUpFallbackPath: "/" })(req);
+
+    expect(NextResponse.redirect).not.toHaveBeenCalled();
+    expect(NextResponse.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statusCode: 403,
+        error: "insufficient_user_authentication",
+      }),
+      expect.objectContaining({ status: 403 }),
+    );
+    expect(result).toBe(forbiddenResponse);
+  });
+
   it("allows the request when the session already meets the requirement", async () => {
     mockJwtDecoder
       .mockReturnValueOnce({

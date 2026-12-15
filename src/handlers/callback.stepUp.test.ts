@@ -454,6 +454,47 @@ describe("callback — post-exchange step-up validation", () => {
     );
   });
 
+  it("keeps step_up_attempt when callback skew passes but standing maxAge would reject", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    // 61s old: within callback ±30s skew for maxAge 60, outside standing gate.
+    const borderlineToken = fakeJwt({
+      sub: "user-1",
+      acr: "mfa",
+      auth_time: now - 61,
+    });
+
+    const routerClient = makeRouterClient({
+      search: "code=abc&state=xyz",
+      sessionItems: {
+        access_token: fakeJwt({ sub: "user-1" }),
+        id_token: fakeJwt({ sub: "user-1" }),
+        refresh_token: "previous.refresh",
+        post_login_redirect_url: "/payouts",
+        step_up_acr: "mfa",
+        step_up_max_age: "60",
+        step_up_started_at: String(now - 5),
+        step_up_attempt: JSON.stringify({
+          route: "/payouts",
+          at: Date.now() - 2000,
+        }),
+      },
+      afterExchange: {
+        access_token: borderlineToken,
+        id_token: borderlineToken,
+        refresh_token: "new.refresh",
+      },
+    });
+
+    await callback(routerClient as never);
+
+    expect(routerClient._session.get("access_token")).toBe(borderlineToken);
+    expect(routerClient._session.has("step_up_acr")).toBe(false);
+    expect(routerClient._session.has("step_up_attempt")).toBe(true);
+    expect(routerClient.redirect).toHaveBeenCalledWith(
+      expect.stringContaining("/payouts"),
+    );
+  });
+
   it("rolls back when past-TTL markers remain and returned context is weak", async () => {
     const now = Math.floor(Date.now() / 1000);
     const previousAccess = fakeJwt({ sub: "user-1" });

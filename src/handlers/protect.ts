@@ -284,10 +284,14 @@ const enforceStepUpForPage = async (protectConfig: ProtectConfig) => {
 
 /**
  * Protects a page: signed-in (+ optional roles/permissions/step-up).
+ * Props and return type are inferred from the page callback.
  */
 export const protectPage =
-  (Page: (props: unknown) => unknown, protectConfig: ProtectConfig = {}) =>
-  async (props: unknown) => {
+  <P, R>(
+    Page: (props: P) => R | Promise<R>,
+    protectConfig: ProtectConfig = {},
+  ) =>
+  async (props: P): Promise<R> => {
     assertStandingMaxAge(protectConfig.maxAge);
 
     const { isAuthenticated, getPermission, getPermissions, getRoles } =
@@ -330,13 +334,17 @@ export const protectPage =
 /**
  * Protects an API route. Unmet step-up returns RFC 9470 `WWW-Authenticate`.
  * Extra arguments (e.g. App Router `context` with `params`) are forwarded.
+ * Request args and return type are inferred from the handler.
  */
 export const protectApi =
-  (
-    handler: (req: Request, ...args: unknown[]) => unknown,
+  <TArgs extends unknown[], TResult>(
+    handler: (req: Request, ...args: TArgs) => TResult | Promise<TResult>,
     protectConfig: ProtectConfig = {},
   ) =>
-  async (req: Request, ...args: unknown[]) => {
+  async (
+    req: Request,
+    ...args: TArgs
+  ): Promise<TResult | NextResponse | null> => {
     assertStandingMaxAge(protectConfig.maxAge);
 
     const {

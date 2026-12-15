@@ -8,6 +8,7 @@ import { jwtDecoder } from "@kinde/jwt-decoder";
 import {
   STEP_UP_CLOCK_SKEW_SECONDS,
   returnedContextMeetsRequest,
+  standingMaxAgeWouldReject,
 } from "./validateReturnedContext";
 
 const mockJwtDecoder = vi.mocked(jwtDecoder);
@@ -64,6 +65,42 @@ describe("returnedContextMeetsRequest", () => {
         requestedMaxAge: 0,
         stepUpStartedAt: startedAt,
         now: startedAt + 10,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("standingMaxAgeWouldReject", () => {
+  it("rejects when auth_time is older than standing maxAge (no skew)", () => {
+    const now = 1_700_000_060;
+    mockJwtDecoder.mockReturnValue({ auth_time: now - 61 });
+    expect(
+      standingMaxAgeWouldReject({
+        idToken: "id.jwt",
+        requestedMaxAge: 60,
+        now,
+      }),
+    ).toBe(true);
+  });
+
+  it("accepts when auth_time is within standing maxAge", () => {
+    const now = 1_700_000_060;
+    mockJwtDecoder.mockReturnValue({ auth_time: now - 60 });
+    expect(
+      standingMaxAgeWouldReject({
+        idToken: "id.jwt",
+        requestedMaxAge: 60,
+        now,
+      }),
+    ).toBe(false);
+  });
+
+  it("does not apply to one-shot maxAge 0", () => {
+    mockJwtDecoder.mockReturnValue({ auth_time: 1 });
+    expect(
+      standingMaxAgeWouldReject({
+        idToken: "id.jwt",
+        requestedMaxAge: 0,
       }),
     ).toBe(false);
   });

@@ -15,7 +15,10 @@ import {
 } from "../utils/stepUp/session";
 import { jwtDecoder } from "@kinde/jwt-decoder";
 import { readSessionTokenAfterExchange } from "../utils/stepUp/pendingCookies";
-import { returnedContextMeetsRequest } from "../utils/stepUp/validateReturnedContext";
+import {
+  returnedContextMeetsRequest,
+  standingMaxAgeWouldReject,
+} from "../utils/stepUp/validateReturnedContext";
 
 const tokenSubject = (token: string | null | undefined): string | null => {
   if (!token) {
@@ -486,12 +489,24 @@ export const callback = async (routerClient: RouterClient) => {
       }
       return routerClient.redirect(redirectUrl.toString());
     }
-  }
 
-  // Successful exchange: drop request markers and the loop-guard attempt cookie
-  // so protectPage can step up again after maxAge expires (middleware also clears).
-  await clearStepUpRequest(routerClient.sessionManager);
-  await clearStepUpAttemptCookie(routerClient);
+    // Context met (with callback skew). Drop request markers. Only clear the
+    // attempt cookie when standing maxAge would also accept — otherwise keep
+    // the guard so protect/middleware hit fallback/403 instead of looping.
+    await clearStepUpRequest(routerClient.sessionManager);
+    if (
+      !standingMaxAgeWouldReject({
+        idToken: newIdToken,
+        accessToken: newAccessToken,
+        requestedMaxAge: remembered.maxAge,
+      })
+    ) {
+      await clearStepUpAttemptCookie(routerClient);
+    }
+  } else {
+    await clearStepUpRequest(routerClient.sessionManager);
+    await clearStepUpAttemptCookie(routerClient);
+  }
 
   const state = (await routerClient.sessionManager.getSessionItem(
     "state",

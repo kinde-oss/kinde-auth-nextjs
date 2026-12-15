@@ -11,6 +11,7 @@ import {
   getAuthenticationContextFromTokens,
   tokensMeetAuthenticationContext,
 } from "../utils/stepUp/authenticationContext";
+import { isTokenExpired, validateToken } from "../utils/jwt/validation";
 
 type DecodedClaims = {
   acr?: unknown;
@@ -19,7 +20,11 @@ type DecodedClaims = {
   iss?: unknown;
 };
 
-const readDecodedTokens = async (
+/**
+ * Read session tokens only after signature / issuer / expiry checks.
+ * Unsigned or forged cookies must not influence ACR / auth_time assurance.
+ */
+const readValidatedDecodedTokens = async (
   req?: NextApiRequest,
   res?: NextApiResponse,
 ): Promise<{
@@ -30,24 +35,25 @@ const readDecodedTokens = async (
   const idTokenRaw = await session.getSessionItem("id_token");
   const accessTokenRaw = await session.getSessionItem("access_token");
 
-  let idToken: DecodedClaims | null = null;
-  let accessToken: DecodedClaims | null = null;
-
-  if (typeof idTokenRaw === "string" && idTokenRaw) {
-    try {
-      idToken = jwtDecoder<DecodedClaims>(idTokenRaw);
-    } catch {
-      idToken = null;
+  const decodeIfValid = async (raw: unknown): Promise<DecodedClaims | null> => {
+    if (typeof raw !== "string" || !raw) {
+      return null;
     }
-  }
-
-  if (typeof accessTokenRaw === "string" && accessTokenRaw) {
-    try {
-      accessToken = jwtDecoder<DecodedClaims>(accessTokenRaw);
-    } catch {
-      accessToken = null;
+    const valid = await validateToken({ token: raw });
+    if (!valid || isTokenExpired(raw)) {
+      return null;
     }
-  }
+    try {
+      return jwtDecoder<DecodedClaims>(raw);
+    } catch {
+      return null;
+    }
+  };
+
+  const [idToken, accessToken] = await Promise.all([
+    decodeIfValid(idTokenRaw),
+    decodeIfValid(accessTokenRaw),
+  ]);
 
   return { idToken, accessToken };
 };
@@ -55,7 +61,7 @@ const readDecodedTokens = async (
 export const getAuthenticationContextFactory =
   (req?: NextApiRequest, res?: NextApiResponse) =>
   async (): Promise<AuthenticationContext | null> => {
-    const tokens = await readDecodedTokens(req, res);
+    const tokens = await readValidatedDecodedTokens(req, res);
     return getAuthenticationContextFromTokens(tokens, {
       // Always apply discovery for session reads so maxAge consumers can trust authTime.
       checkDiscovery: true,
@@ -65,7 +71,7 @@ export const getAuthenticationContextFactory =
 export const hasAuthenticationContextFactory =
   (req?: NextApiRequest, res?: NextApiResponse) =>
   async (requirement: AuthenticationContextRequirement): Promise<boolean> => {
-    const tokens = await readDecodedTokens(req, res);
+    const tokens = await readValidatedDecodedTokens(req, res);
     return tokensMeetAuthenticationContext(tokens, requirement);
   };
 
