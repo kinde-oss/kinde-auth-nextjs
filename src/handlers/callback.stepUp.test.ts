@@ -327,6 +327,72 @@ describe("callback — post-exchange step-up validation", () => {
     );
   });
 
+  it("rejects path-traversal returnTo that only matches the allowlist before normalization", async () => {
+    config.postLoginAllowedURLRegex = "^https://portal\\.example\\.com/safe/";
+    const now = Math.floor(Date.now() / 1000);
+    const weakToken = fakeJwt({ auth_time: now });
+
+    const routerClient = makeRouterClient({
+      search: "code=abc&state=xyz",
+      sessionItems: {
+        access_token: "previous.access",
+        refresh_token: "previous.refresh",
+        post_login_redirect_url: "https://portal.example.com/safe/../admin",
+        step_up_acr: "mfa",
+        step_up_started_at: String(now - 10),
+      },
+      afterExchange: {
+        access_token: weakToken,
+        id_token: weakToken,
+        refresh_token: "new.refresh",
+      },
+    });
+
+    await callback(routerClient as never);
+
+    const redirected = (routerClient.redirect as ReturnType<typeof vi.fn>).mock
+      .calls[0][0] as string;
+    const url = new URL(redirected);
+    expect(url.origin).toBe("https://app.example.com");
+    expect(url.pathname).toBe("/");
+    expect(url.searchParams.get("error")).toBe(
+      "unmet_authentication_requirements",
+    );
+  });
+
+  it("allows origin-only returnTo when the allowlist omits the trailing slash", async () => {
+    config.postLoginAllowedURLRegex = "^https://portal\\.example\\.com$";
+    const now = Math.floor(Date.now() / 1000);
+    const weakToken = fakeJwt({ auth_time: now });
+
+    const routerClient = makeRouterClient({
+      search: "code=abc&state=xyz",
+      sessionItems: {
+        access_token: "previous.access",
+        refresh_token: "previous.refresh",
+        post_login_redirect_url: "https://portal.example.com",
+        step_up_acr: "mfa",
+        step_up_started_at: String(now - 10),
+      },
+      afterExchange: {
+        access_token: weakToken,
+        id_token: weakToken,
+        refresh_token: "new.refresh",
+      },
+    });
+
+    await callback(routerClient as never);
+
+    const redirected = (routerClient.redirect as ReturnType<typeof vi.fn>).mock
+      .calls[0][0] as string;
+    const url = new URL(redirected);
+    expect(url.origin).toBe("https://portal.example.com");
+    expect(url.pathname).toBe("/");
+    expect(url.searchParams.get("error")).toBe(
+      "unmet_authentication_requirements",
+    );
+  });
+
   it("rejects off-site returnTo that only matches a path-shaped allowlist", async () => {
     config.postLoginAllowedURLRegex = "^/payouts";
     const now = Math.floor(Date.now() / 1000);

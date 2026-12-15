@@ -120,12 +120,20 @@ const allowedPostLoginUrl = (
     return resolved;
   }
 
+  // Raw-string allowlist matches only for the origin-only trailing-slash case
+  // (`https://portal.example.com` → href ends with `/`). Unrestricted raw
+  // checks let `…/safe/../admin` pass a `…/safe/` pattern before normalization.
+  const isOriginOnlyTrailingSlashCase =
+    /^https?:\/\//i.test(postLoginRedirectURL) &&
+    resolved.href === `${postLoginRedirectURL}/`;
+
   if (sameOrigin) {
     const path = `${resolved.pathname}${resolved.search}${resolved.hash}`;
     if (
       isPostLoginRedirectAllowed(resolved.href) ||
       isPostLoginRedirectAllowed(path) ||
-      isPostLoginRedirectAllowed(postLoginRedirectURL)
+      (isOriginOnlyTrailingSlashCase &&
+        isPostLoginRedirectAllowed(postLoginRedirectURL))
     ) {
       return resolved;
     }
@@ -133,12 +141,9 @@ const allowedPostLoginUrl = (
   }
 
   // Off-site: absolute href must match — never accept on path alone.
-  // Also accept an exact match of the raw absolute URL: `new URL` adds a
-  // trailing `/` to origin-only hrefs, which would break patterns like
-  // `^https://portal\.example\.com$`.
   if (
     isPostLoginRedirectAllowed(resolved.href) ||
-    (/^https?:\/\//i.test(postLoginRedirectURL) &&
+    (isOriginOnlyTrailingSlashCase &&
       isPostLoginRedirectAllowed(postLoginRedirectURL))
   ) {
     return resolved;
