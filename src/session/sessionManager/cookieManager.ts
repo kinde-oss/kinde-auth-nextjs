@@ -333,7 +333,7 @@ export class CookieStorage<V extends string = StorageKeys>
     const cookieStore = await this.ensureCookieStore();
     const prefixedKey = this.getPrefixedKey(itemKey);
     const item = cookieStore.get(prefixedKey);
-    if (!item) return null;
+    if (!item || item.value === "") return null;
     let itemValue = "";
     try {
       let index = 0;
