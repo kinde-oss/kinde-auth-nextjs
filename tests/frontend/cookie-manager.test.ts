@@ -374,6 +374,21 @@ describe("CookieStorage", () => {
     expect(cookieNames).not.toContain("accessToken");
     expect(cookieNames).not.toContain("idToken");
   });
+
+  it("notifies subscribed listeners after set, remove, and destroy", async () => {
+    let notifications = 0;
+    const unsubscribe = storage.subscribe(() => {
+      notifications++;
+    });
+
+    await storage.setSessionItem(StorageKeys.state, "v1");
+    await storage.removeSessionItem(StorageKeys.state);
+    await storage.destroySession();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(notifications).toBeGreaterThan(0);
+    unsubscribe();
+  });
 });
 
 describe("CookieStorage middleware jar", () => {

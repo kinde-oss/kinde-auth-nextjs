@@ -267,6 +267,7 @@ export class CookieStorage<V extends string = StorageKeys>
         this.expireSessionCookie(cookieStore, key);
       });
     }
+    this.notifyListeners();
   }
 
   /**
@@ -322,6 +323,7 @@ export class CookieStorage<V extends string = StorageKeys>
         );
       }
     }
+    this.notifyListeners();
   }
 
   /**
@@ -375,6 +377,7 @@ export class CookieStorage<V extends string = StorageKeys>
         }
       }
     }
+    this.notifyListeners();
   }
 
   /**
