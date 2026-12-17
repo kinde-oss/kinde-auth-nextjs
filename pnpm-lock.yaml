@@ -172,6 +172,9 @@ importers:
       '@kinde-oss/kinde-typescript-sdk':
         specifier: 2.17.0
         version: 2.17.0
+      '@kinde/js-utils':
+        specifier: ^0.32.0
+        version: 0.32.1
       '@kinde/jwt-decoder':
         specifier: ^0.2.0
         version: 0.2.7
