@@ -81,7 +81,7 @@ export default class AppRouterClient extends RouterClient {
   }
 
   error() {
-    return Response.error;
+    return Response.error();
   }
 
   /**

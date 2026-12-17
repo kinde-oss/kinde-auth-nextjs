@@ -18,5 +18,5 @@ export const isAuthenticatedFactory = (req, res) => async () => {
   }
   redirectOnExpiredToken(token);
   const user = await getUserFactory(req, res)();
-  return token && Boolean(user);
+  return Boolean(token) && Boolean(user);
 };

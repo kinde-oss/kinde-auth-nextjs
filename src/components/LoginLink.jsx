@@ -39,9 +39,8 @@ export function LoginLink({
 
   for (const key in paramsObj) params.append(key, paramsObj[key]);
 
-  const authUrl = `${config.apiPath}/${routes.login}${
-    params ? `?${params.toString()}` : ""
-  }`;
+  const query = params.toString();
+  const authUrl = `${config.apiPath}/${routes.login}${query ? `?${query}` : ""}`;
   return (
     <a href={authUrl} {...props}>
       {children}

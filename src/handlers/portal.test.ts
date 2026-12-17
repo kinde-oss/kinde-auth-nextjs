@@ -83,7 +83,25 @@ describe("portal handler — unauthenticated redirect", () => {
     expect(redirectUrl).toMatch(/^https?:\/\//);
   });
 
+  it("redirects to the site url when no portal url is generated", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const routerClient = makeRouterClient(
+      "https://preview.example.com",
+      "valid.access.token",
+    );
+
+    await portal(routerClient as any);
+
+    expect(routerClient.redirect).toHaveBeenCalledWith(
+      "https://preview.example.com",
+    );
+    expect(errorSpy).toHaveBeenCalledWith(
+      "Portal URL generation returned no URL",
+    );
+  });
+
   it("does not redirect to login when access token is present", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const routerClient = makeRouterClient(
       "https://preview.example.com",
       "valid.access.token",

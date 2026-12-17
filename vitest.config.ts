@@ -1,4 +1,8 @@
-import { defineConfig } from "vitest/config";
+import {
+  configDefaults,
+  coverageConfigDefaults,
+  defineConfig,
+} from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
@@ -7,5 +11,10 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: "happy-dom",
+    exclude: [...configDefaults.exclude, "playground/**"],
+    coverage: {
+      include: ["src/**/*.{ts,tsx,js,jsx}"],
+      exclude: [...coverageConfigDefaults.exclude, "playground/**"],
+    },
   },
 });

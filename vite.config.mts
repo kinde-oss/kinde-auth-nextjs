@@ -10,6 +10,7 @@ export default defineConfig({
     react(),
     dts({
       include: ["src/**/*.ts", "src/**/*.tsx", "src/**/*.js", "src/**/*.jsx"],
+      exclude: ["src/**/*.test.ts", "src/**/*.test.tsx"],
       outDirs: "dist/types",
     }),
   ],

@@ -220,29 +220,44 @@ export const pageRouterSessionManager = (req, res, persistent = true) => {
       if (itemValue !== undefined) {
         const itemValueString =
           typeof itemValue === "object" ? JSON.stringify(itemValue) : itemValue;
+        const chunks = splitString(itemValueString, MAX_COOKIE_LENGTH);
+
+        // Expire chunk cookies left over from a previous, longer value,
+        // otherwise getSessionItem would append them to the new value.
+        const staleChunkCookies = [];
+        for (
+          let index = chunks.length;
+          req.cookies[`${itemKey}${index}`] !== undefined;
+          index++
+        ) {
+          staleChunkCookies.push(
+            cookie.serialize(`${itemKey}${index}`, "", {
+              domain: config.cookieDomain ? config.cookieDomain : undefined,
+              maxAge: -1,
+              ...GLOBAL_COOKIE_OPTIONS,
+            }),
+          );
+        }
 
         res?.setHeader(
           "Set-Cookie",
           [
             ...(cookies.filter((cookie) => !cookie.startsWith(`${itemKey}`)) ||
               []),
-            ...splitString(itemValueString, MAX_COOKIE_LENGTH).map(
-              (value, index) => {
-                return cookie.serialize(
-                  itemKey + (index === 0 ? "" : index),
-                  value,
-                  {
-                    domain: config.cookieDomain
-                      ? config.cookieDomain
-                      : undefined,
-                    ...GLOBAL_COOKIE_OPTIONS,
-                    maxAge: sessionState.persistent
-                      ? TWENTY_NINE_DAYS
-                      : undefined,
-                  },
-                );
-              },
-            ),
+            ...staleChunkCookies,
+            ...chunks.map((value, index) => {
+              return cookie.serialize(
+                itemKey + (index === 0 ? "" : index),
+                value,
+                {
+                  domain: config.cookieDomain ? config.cookieDomain : undefined,
+                  ...GLOBAL_COOKIE_OPTIONS,
+                  maxAge: sessionState.persistent
+                    ? TWENTY_NINE_DAYS
+                    : undefined,
+                },
+              );
+            }),
           ],
           {
             domain: config.cookieDomain ? config.cookieDomain : undefined,

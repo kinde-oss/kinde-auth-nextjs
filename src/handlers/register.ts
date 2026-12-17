@@ -14,6 +14,16 @@ export const register = async (routerClient: RouterClient) => {
     return routerClient.noContent();
   }
 
+  const passedState = routerClient.searchParams.get("state");
+
+  if (passedState) {
+    if (!validateState(passedState)) {
+      throw new Error("Invalid state supplied");
+    }
+
+    await routerClient.sessionManager.setSessionItem("state", passedState);
+  }
+
   const authUrl = await routerClient.kindeClient.register(
     routerClient.sessionManager,
     {
@@ -33,16 +43,6 @@ export const register = async (routerClient: RouterClient) => {
       "post_login_redirect_url",
       postLoginRedirectURL,
     );
-  }
-
-  const passedState = routerClient.searchParams.get("state");
-
-  if (passedState) {
-    if (!validateState(passedState)) {
-      throw new Error("Invalid state supplied");
-    }
-
-    await routerClient.sessionManager.setSessionItem("state", passedState);
   }
 
   return routerClient.redirect(authUrl.toString());
