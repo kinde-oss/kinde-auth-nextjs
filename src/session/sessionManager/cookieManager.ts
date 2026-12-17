@@ -200,7 +200,10 @@ export class CookieStorage<V extends string = StorageKeys>
   }
 
   /**
-   * Lazy initialization of cookie store - only called when needed during request context
+   * Resolve the active cookie store for the current request.
+   * Ambient App Router stores from next/headers are resolved per call rather
+   * than cached on the instance so reusing CookieStorage across requests never
+   * leaks one request's cookie jar into another.
    */
   private async ensureCookieStore(): Promise<CookieStore> {
     if (this._cookieStore) {
@@ -210,18 +213,11 @@ export class CookieStorage<V extends string = StorageKeys>
     // Middleware cannot use cookies() on Next.js < 15. Read the request jar;
     // writes mirror into it via syncMiddlewareReadCookie.
     if (this.isMiddlewareContext() && this.req) {
-      this._cookieStore = this.req.cookies as unknown as CookieStore;
-      return this._cookieStore;
+      return this.req.cookies as unknown as CookieStore;
     }
 
-    if (!this.req) {
-      this._cookieStore = await this.loadCookieStoreFromNextHeaders();
-      return this._cookieStore;
-    }
-
-    if (isAppRouter(this.req)) {
-      this._cookieStore = await this.loadCookieStoreFromNextHeaders();
-      return this._cookieStore;
+    if (!this.req || isAppRouter(this.req)) {
+      return await this.loadCookieStoreFromNextHeaders();
     } else {
       throw new Error(
         "This store should make use of the request cookies provided by the middleware.",
