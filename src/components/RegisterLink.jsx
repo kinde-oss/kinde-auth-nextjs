@@ -30,11 +30,10 @@ export function RegisterLink({
   paramsObj = { ...authUrlParams, ...paramsObj };
 
   for (const key in paramsObj) params.append(key, paramsObj[key]);
+  const query = params.toString();
   return (
     <a
-      href={`${config.apiPath}/${routes.register}${
-        params ? `?${params.toString()}` : ""
-      }`}
+      href={`${config.apiPath}/${routes.register}${query ? `?${query}` : ""}`}
       {...props}
     >
       {children}
