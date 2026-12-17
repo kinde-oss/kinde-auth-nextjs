@@ -13,6 +13,8 @@ export default defineConfig({
     environment: "happy-dom",
     exclude: [...configDefaults.exclude, "playground/**"],
     coverage: {
+      // lcov is what CI uploads to Codecov; the rest are Vitest's defaults.
+      reporter: ["text", "html", "clover", "json", "lcov"],
       include: ["src/**/*.{ts,tsx,js,jsx}"],
       exclude: [...coverageConfigDefaults.exclude, "playground/**"],
     },
