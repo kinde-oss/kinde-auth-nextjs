@@ -1,5 +1,4 @@
-import { StorageKeys } from "@kinde/js-utils";
-import { type SessionManager, splitString, SessionBase } from "@kinde/js-utils";
+import { StorageKeys, type SessionManager, SessionBase } from "@kinde/js-utils";
 import {
   GLOBAL_COOKIE_OPTIONS,
   MAX_COOKIE_LENGTH,
@@ -70,6 +69,7 @@ export class CookieStorage<V extends string = StorageKeys>
   }
 
   private static readonly CHUNK_SEPARATOR = ".chunk.";
+  private static readonly MAX_BROWSER_COOKIE_BYTES = 4096;
 
   /**
    * Encode item keys so no logical key can contain a literal `.` (and therefore
@@ -107,7 +107,7 @@ export class CookieStorage<V extends string = StorageKeys>
     return /^[1-9]\d*$/.test(suffix);
   }
 
-  private prepareChunks(itemValue: unknown): string[] {
+  private prepareChunks(itemValue: unknown, prefixedKey: string): string[] {
     if (itemValue === undefined) {
       return [];
     }
@@ -115,7 +115,46 @@ export class CookieStorage<V extends string = StorageKeys>
       typeof itemValue === "object"
         ? JSON.stringify(itemValue)
         : String(itemValue);
-    return splitString(itemValueString, MAX_COOKIE_LENGTH);
+
+    const chunks: string[] = [];
+    let currentChunk = "";
+    let currentEncodedLength = 0;
+
+    const getChunkBudget = (index: number): number => {
+      const nameLength = this.getChunkCookieName(prefixedKey, index).length;
+      return Math.min(
+        MAX_COOKIE_LENGTH,
+        CookieStorage.MAX_BROWSER_COOKIE_BYTES - nameLength,
+      );
+    };
+
+    let budget = getChunkBudget(0);
+
+    for (const char of itemValueString) {
+      const encodedLength = encodeURIComponent(char).length;
+      if (encodedLength > budget) {
+        throw new RangeError(
+          `Cookie key "${prefixedKey}" leaves insufficient space for chunk value.`,
+        );
+      }
+      if (
+        currentChunk.length > 0 &&
+        currentEncodedLength + encodedLength > budget
+      ) {
+        chunks.push(currentChunk);
+        currentChunk = "";
+        currentEncodedLength = 0;
+        budget = getChunkBudget(chunks.length);
+      }
+      currentChunk += char;
+      currentEncodedLength += encodedLength;
+    }
+
+    if (currentChunk.length > 0) {
+      chunks.push(currentChunk);
+    }
+
+    return chunks;
   }
 
   /**
@@ -240,6 +279,8 @@ export class CookieStorage<V extends string = StorageKeys>
     const cookieStore = await this.ensureCookieStore();
     const prefixedKey = this.getPrefixedKey(itemKey);
 
+    const chunks = this.prepareChunks(itemValue, prefixedKey);
+
     const keysToDelete: string[] = [];
     for (const { name } of cookieStore.getAll()) {
       if (this.isSessionItemCookie(name, prefixedKey)) {
@@ -263,7 +304,7 @@ export class CookieStorage<V extends string = StorageKeys>
         this.syncMiddlewareReadCookie(key, null);
       }
 
-      for (const [index, value] of this.prepareChunks(itemValue).entries()) {
+      for (const [index, value] of chunks.entries()) {
         const name = this.getChunkCookieName(prefixedKey, index);
         this.resp.cookies.set(name, value, cookieOptions);
         this.syncMiddlewareReadCookie(name, value);
@@ -273,7 +314,7 @@ export class CookieStorage<V extends string = StorageKeys>
         this.expireSessionCookie(cookieStore, key);
       }
 
-      for (const [index, value] of this.prepareChunks(itemValue).entries()) {
+      for (const [index, value] of chunks.entries()) {
         cookieStore.set(
           this.getChunkCookieName(prefixedKey, index),
           value,
