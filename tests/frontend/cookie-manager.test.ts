@@ -228,6 +228,21 @@ describe("CookieStorage", () => {
     expect(remaining).toContain("unrelated");
   });
 
+  it("destroySession preserves unrelated cookies sharing a legacy prefix", async () => {
+    fake.set("user", "legacy-user");
+    fake.set("user1", "legacy-user-chunk");
+    fake.set("user_preferences", "dark");
+    fake.set("user_id", "123");
+
+    await storage.destroySession();
+
+    const remaining = fake.getAll().map((c) => c.name);
+    expect(remaining).not.toContain("user");
+    expect(remaining).not.toContain("user1");
+    expect(remaining).toContain("user_preferences");
+    expect(remaining).toContain("user_id");
+  });
+
   it("creates session cookies when persistent is false", async () => {
     const sessionStorage = new CookieStorage<any>(
       undefined as any,
