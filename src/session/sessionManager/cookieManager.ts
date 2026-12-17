@@ -71,6 +71,18 @@ export class CookieStorage<V extends string = StorageKeys>
 
   private static readonly CHUNK_SEPARATOR = ".chunk.";
 
+  /**
+   * Encode item keys so no logical key can contain a literal `.` (and therefore
+   * cannot collide with `.chunk.<index>` continuation cookie names).
+   */
+  private getPrefixedKey(itemKey: V | StorageKeys): string {
+    const encodedKey = encodeURIComponent(String(itemKey)).replace(
+      /\./g,
+      "%2E",
+    );
+    return `${cookieStorageSettings.keyPrefix}${encodedKey}`;
+  }
+
   private getChunkCookieName(prefixedKey: string, index: number): string {
     return index === 0
       ? prefixedKey
@@ -226,7 +238,7 @@ export class CookieStorage<V extends string = StorageKeys>
     itemValue: unknown,
   ): Promise<void> {
     const cookieStore = await this.ensureCookieStore();
-    const prefixedKey = `${cookieStorageSettings.keyPrefix}${String(itemKey)}`;
+    const prefixedKey = this.getPrefixedKey(itemKey);
 
     const keysToDelete: string[] = [];
     for (const { name } of cookieStore.getAll()) {
@@ -276,7 +288,7 @@ export class CookieStorage<V extends string = StorageKeys>
    */
   async getSessionItem(itemKey: V | StorageKeys): Promise<unknown | null> {
     const cookieStore = await this.ensureCookieStore();
-    const prefixedKey = `${cookieStorageSettings.keyPrefix}${String(itemKey)}`;
+    const prefixedKey = this.getPrefixedKey(itemKey);
     const item = cookieStore.get(prefixedKey);
     if (!item) return null;
     let itemValue = "";
@@ -303,7 +315,7 @@ export class CookieStorage<V extends string = StorageKeys>
    */
   async removeSessionItem(itemKey: V | StorageKeys): Promise<void> {
     const cookieStore = await this.ensureCookieStore();
-    const prefixedKey = `${cookieStorageSettings.keyPrefix}${String(itemKey)}`;
+    const prefixedKey = this.getPrefixedKey(itemKey);
     // In middleware context, use resp.cookies (Next.js < 15 requirement)
     if (this.isMiddlewareContext() && this.resp) {
       for (const { name } of cookieStore.getAll()) {

@@ -202,6 +202,31 @@ describe("CookieStorage", () => {
     expect(await customStorage.getSessionItem("x1")).toBe("independent-x1");
   });
 
+  it("chunked key 'x' does not collide with custom key 'x.chunk.1'", async () => {
+    const customStorage = new CookieStorage<"x" | "x.chunk.1">(
+      undefined,
+      undefined,
+      { persistent: true },
+    );
+    // @ts-ignore accessing private field
+    customStorage._cookieStore = fake;
+
+    const longX = "x".repeat(MAX_COOKIE_LENGTH + 25);
+    await customStorage.setSessionItem("x", longX);
+    await customStorage.setSessionItem("x.chunk.1", "independent-chunk-key");
+
+    expect(await customStorage.getSessionItem("x")).toBe(longX);
+    expect(await customStorage.getSessionItem("x.chunk.1")).toBe(
+      "independent-chunk-key",
+    );
+
+    await customStorage.removeSessionItem("x");
+    expect(await customStorage.getSessionItem("x")).toBeNull();
+    expect(await customStorage.getSessionItem("x.chunk.1")).toBe(
+      "independent-chunk-key",
+    );
+  });
+
   it("destroySession clears kinde-prefixed session cookies", async () => {
     await storage.setSessionItem(StorageKeys.accessToken, "token");
     await storage.setSessionItem(StorageKeys.idToken, "id");
