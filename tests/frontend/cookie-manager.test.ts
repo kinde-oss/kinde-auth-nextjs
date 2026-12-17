@@ -389,6 +389,39 @@ describe("CookieStorage", () => {
     expect(notifications).toBeGreaterThan(0);
     unsubscribe();
   });
+
+  it("returns null in the same request when cookie store retains expired empty entries", async () => {
+    const entries = new Map<string, string>();
+    const retainingStore = {
+      getAll: () =>
+        Array.from(entries.entries()).map(([name, value]) => ({ name, value })),
+      get: (name: string) =>
+        entries.has(name) ? { name, value: entries.get(name)! } : undefined,
+      has: (name: string) => entries.has(name),
+      set: (name: string, value: string) => {
+        entries.set(name, value);
+      },
+      delete: (name: string) => {
+        entries.delete(name);
+      },
+    };
+
+    const reqStorage = new CookieStorage(undefined, undefined, {
+      persistent: true,
+    });
+    // @ts-ignore accessing private field
+    reqStorage._cookieStore = retainingStore;
+
+    await reqStorage.setSessionItem(StorageKeys.state, "active");
+    expect(await reqStorage.getSessionItem(StorageKeys.state)).toBe("active");
+
+    await reqStorage.removeSessionItem(StorageKeys.state);
+    expect(await reqStorage.getSessionItem(StorageKeys.state)).toBeNull();
+
+    await reqStorage.setSessionItem(StorageKeys.state, "active-again");
+    await reqStorage.destroySession();
+    expect(await reqStorage.getSessionItem(StorageKeys.state)).toBeNull();
+  });
 });
 
 describe("CookieStorage middleware jar", () => {
