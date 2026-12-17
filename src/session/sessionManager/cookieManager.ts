@@ -1,11 +1,11 @@
 import { StorageKeys } from "@kinde/js-utils";
 import { type SessionManager, splitString, SessionBase } from "@kinde/js-utils";
 import {
-  COOKIE_LIST,
   GLOBAL_COOKIE_OPTIONS,
   MAX_COOKIE_LENGTH,
   TWENTY_NINE_DAYS,
 } from "../../utils/constants";
+import { isKindeSessionCookieName } from "../../utils/isKindeSessionCookieName";
 import { CookieStorageSettings } from "./settings";
 import destr from "destr";
 import { isAppRouter } from "../../utils/isAppRouter.js";
@@ -66,7 +66,7 @@ export class CookieStorage<V extends string = StorageKeys>
     if (name.startsWith(keyPrefix)) {
       return true;
     }
-    return COOKIE_LIST.some((substr) => name.startsWith(substr));
+    return isKindeSessionCookieName(name);
   }
 
   private static readonly CHUNK_SEPARATOR = ".chunk.";
