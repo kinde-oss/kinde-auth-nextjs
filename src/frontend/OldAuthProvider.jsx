@@ -68,6 +68,7 @@ export const KindeProvider = ({ children }) => {
         accessTokenEncoded,
         featureFlags,
         idToken,
+        idTokenRaw,
         organization,
         permissions,
         user,
@@ -194,8 +195,8 @@ export const KindeProvider = ({ children }) => {
        */
       const getPermission = (key) => {
         return {
-          isGranted: permissions.permissions.some((p) => p === key),
-          orgCode: organization.orgCode,
+          isGranted: permissions?.permissions?.some((p) => p === key) ?? false,
+          orgCode: organization?.orgCode,
         };
       };
 
