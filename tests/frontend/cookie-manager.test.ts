@@ -121,6 +121,52 @@ describe("CookieStorage", () => {
     expect(reassembled).toBe(longValue);
   });
 
+  it("preserves line terminators across write and read", async () => {
+    const value = "line1\nline2\rline3\u2028line4\u2029line5";
+    await storage.setSessionItem(StorageKeys.state, value);
+    expect(await storage.getSessionItem(StorageKeys.state)).toBe(value);
+  });
+
+  it("does not split surrogate pairs across cookie chunks", async () => {
+    const value = "a".repeat(MAX_COOKIE_LENGTH - 1) + "😀";
+    await storage.setSessionItem(StorageKeys.accessToken, value);
+
+    const chunks = fake
+      .getAll()
+      .filter((c) => c.name.startsWith(`kinde-${StorageKeys.accessToken}`));
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(() => encodeURIComponent(chunk.value)).not.toThrow();
+    }
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBe(value);
+  });
+
+  it("sizes chunks by percent-encoded byte length within 4096 bytes", async () => {
+    const accented = "é".repeat(1000);
+    await storage.setSessionItem(StorageKeys.accessToken, accented);
+
+    const chunks = fake
+      .getAll()
+      .filter((c) => c.name.startsWith(`kinde-${StorageKeys.accessToken}`));
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(
+        chunk.name.length + encodeURIComponent(chunk.value).length,
+      ).toBeLessThanOrEqual(4096);
+    }
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBe(
+      accented,
+    );
+  });
+
+  it("preserves existing session value if chunk preparation throws", async () => {
+    await storage.setSessionItem(StorageKeys.state, "keep-me");
+    await expect(
+      storage.setSessionItem(StorageKeys.state, "\uD800"),
+    ).rejects.toThrow(URIError);
+    expect(await storage.getSessionItem(StorageKeys.state)).toBe("keep-me");
+  });
+
   it("parses non-string primitives via destr", async () => {
     await storage.setSessionItem(StorageKeys.state, "42");
     const gotNumber = await storage.getSessionItem(StorageKeys.state);
