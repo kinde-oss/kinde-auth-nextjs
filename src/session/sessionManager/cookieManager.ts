@@ -376,21 +376,154 @@ export class CookieStorage<V extends string = StorageKeys>
     this.notifyListeners();
   }
 
-  /**
-   * Sets multiple items simultaneously.
-   */
-  async setItems(items: Partial<Record<V, unknown>>): Promise<void> {
-    for (const [key, value] of Object.entries(items)) {
-      await this.setSessionItem(key as V, value);
+  private getCookieOptions(): Record<string, unknown> {
+    return {
+      maxAge: this.sessionState.persistent ? TWENTY_NINE_DAYS : undefined,
+      domain: config.cookieDomain ? config.cookieDomain : undefined,
+      ...GLOBAL_COOKIE_OPTIONS,
+    };
+  }
+
+  private rollbackCookies(
+    cookieStore: CookieStore,
+    snapshot: Map<string, string | undefined>,
+    cookieOptions: Record<string, unknown>,
+  ): void {
+    const isMiddleware = this.isMiddlewareContext() && this.resp;
+    const writeStore = isMiddleware
+      ? (this.resp!.cookies as unknown as CookieStore)
+      : cookieStore;
+
+    for (const [name, previousValue] of snapshot.entries()) {
+      if (previousValue === undefined) {
+        this.expireSessionCookie(writeStore, name);
+        if (isMiddleware) {
+          this.syncMiddlewareReadCookie(name, null);
+        }
+      } else {
+        writeStore.set(name, previousValue, cookieOptions);
+        if (isMiddleware) {
+          this.syncMiddlewareReadCookie(name, previousValue);
+        }
+      }
     }
   }
 
   /**
-   * Removes multiple items simultaneously.
+   * Sets multiple items atomically, validating all items before mutating cookies,
+   * rolling back on write failure, and notifying listeners once on completion.
+   */
+  async setItems(items: Partial<Record<V, unknown>>): Promise<void> {
+    const entries = Object.entries(items);
+    if (entries.length === 0) {
+      return;
+    }
+
+    const prepared = entries.map(([key, value]) => {
+      const prefixedKey = this.getPrefixedKey(key as V);
+      return {
+        prefixedKey,
+        chunks: this.prepareChunks(value, prefixedKey),
+      };
+    });
+
+    const cookieStore = await this.ensureCookieStore();
+    const existingCookies = cookieStore.getAll();
+    const existingMap = new Map(existingCookies.map((c) => [c.name, c.value]));
+    const cookieOptions = this.getCookieOptions();
+
+    const keysToDelete = new Set<string>();
+    const snapshot = new Map<string, string | undefined>();
+
+    for (const { prefixedKey, chunks } of prepared) {
+      for (const { name, value } of existingCookies) {
+        if (this.isSessionItemCookie(name, prefixedKey)) {
+          keysToDelete.add(name);
+          if (!snapshot.has(name)) {
+            snapshot.set(name, value);
+          }
+        }
+      }
+      for (let index = 0; index < chunks.length; index++) {
+        const name = this.getChunkCookieName(prefixedKey, index);
+        if (!snapshot.has(name)) {
+          snapshot.set(name, existingMap.get(name));
+        }
+      }
+    }
+
+    const isMiddleware = this.isMiddlewareContext() && this.resp;
+    const writeStore = isMiddleware
+      ? (this.resp!.cookies as unknown as CookieStore)
+      : cookieStore;
+
+    try {
+      for (const key of keysToDelete) {
+        this.expireSessionCookie(writeStore, key);
+        if (isMiddleware) {
+          this.syncMiddlewareReadCookie(key, null);
+        }
+      }
+
+      for (const { prefixedKey, chunks } of prepared) {
+        for (const [index, value] of chunks.entries()) {
+          const name = this.getChunkCookieName(prefixedKey, index);
+          writeStore.set(name, value, cookieOptions);
+          if (isMiddleware) {
+            this.syncMiddlewareReadCookie(name, value);
+          }
+        }
+      }
+    } catch (error) {
+      this.rollbackCookies(cookieStore, snapshot, cookieOptions);
+      throw error;
+    }
+
+    this.notifyListeners();
+  }
+
+  /**
+   * Removes multiple items atomically, rolling back on write failure,
+   * and notifying listeners once on completion.
    */
   async removeItems(...items: V[]): Promise<void> {
-    for (const item of items) {
-      await this.removeSessionItem(item);
+    if (items.length === 0) {
+      return;
     }
+
+    const cookieStore = await this.ensureCookieStore();
+    const existingCookies = cookieStore.getAll();
+    const prefixedKeys = items.map((item) => this.getPrefixedKey(item));
+    const snapshot = new Map<string, string | undefined>();
+
+    for (const { name, value } of existingCookies) {
+      if (
+        prefixedKeys.some((prefixedKey) =>
+          this.isSessionItemCookie(name, prefixedKey),
+        )
+      ) {
+        snapshot.set(name, value);
+      }
+    }
+
+    const isMiddleware = this.isMiddlewareContext() && this.resp;
+    const writeStore = isMiddleware
+      ? (this.resp!.cookies as unknown as CookieStore)
+      : cookieStore;
+    const cookieOptions = this.getCookieOptions();
+
+    try {
+      for (const name of snapshot.keys()) {
+        this.expireSessionCookie(writeStore, name);
+        if (isMiddleware) {
+          this.syncMiddlewareReadCookie(name, null);
+        }
+      }
+    } catch (error) {
+      this.rollbackCookies(cookieStore, snapshot, cookieOptions);
+      throw error;
+    }
+
+    this.notifyListeners();
   }
 }

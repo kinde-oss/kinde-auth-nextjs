@@ -422,6 +422,108 @@ describe("CookieStorage", () => {
     await reqStorage.destroySession();
     expect(await reqStorage.getSessionItem(StorageKeys.state)).toBeNull();
   });
+
+  it("setItems validates all items before mutating and notifies listeners once", async () => {
+    await storage.setSessionItem(StorageKeys.accessToken, "old-access");
+    await storage.setSessionItem(StorageKeys.idToken, "old-id");
+
+    let notifications = 0;
+    const unsubscribe = storage.subscribe(() => {
+      notifications++;
+    });
+
+    await expect(
+      storage.setItems({
+        [StorageKeys.accessToken]: "new-access",
+        [StorageKeys.idToken]: "\uD800",
+      }),
+    ).rejects.toThrow(URIError);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(notifications).toBe(0);
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBe(
+      "old-access",
+    );
+    expect(await storage.getSessionItem(StorageKeys.idToken)).toBe("old-id");
+
+    await storage.setItems({
+      [StorageKeys.accessToken]: "new-access",
+      [StorageKeys.idToken]: "new-id",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(notifications).toBe(1);
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBe(
+      "new-access",
+    );
+    expect(await storage.getSessionItem(StorageKeys.idToken)).toBe("new-id");
+
+    await storage.removeItems(StorageKeys.accessToken, StorageKeys.idToken);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(notifications).toBe(2);
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBeNull();
+    expect(await storage.getSessionItem(StorageKeys.idToken)).toBeNull();
+
+    unsubscribe();
+  });
+
+  it("setItems rolls back earlier writes when the cookie store throws mid-batch", async () => {
+    await storage.setSessionItem(StorageKeys.accessToken, "orig-access");
+    await storage.setSessionItem(StorageKeys.idToken, "orig-id");
+
+    let failNextIdTokenWrite = true;
+    const originalSet = fake.set.bind(fake);
+    fake.set = (name: string, value: string, options?: any) => {
+      if (
+        failNextIdTokenWrite &&
+        name === `kinde-${StorageKeys.idToken}` &&
+        value === "next-id"
+      ) {
+        failNextIdTokenWrite = false;
+        throw new Error("cookie write failed");
+      }
+      return originalSet(name, value, options);
+    };
+
+    await expect(
+      storage.setItems({
+        [StorageKeys.accessToken]: "next-access",
+        [StorageKeys.idToken]: "next-id",
+      }),
+    ).rejects.toThrow("cookie write failed");
+
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBe(
+      "orig-access",
+    );
+    expect(await storage.getSessionItem(StorageKeys.idToken)).toBe("orig-id");
+  });
+
+  it("removeItems rolls back earlier expirations when the cookie store throws mid-batch", async () => {
+    await storage.setSessionItem(StorageKeys.accessToken, "keep-access");
+    await storage.setSessionItem(StorageKeys.idToken, "keep-id");
+
+    let failNextIdTokenExpire = true;
+    const originalSet = fake.set.bind(fake);
+    fake.set = (name: string, value: string, options?: any) => {
+      if (
+        failNextIdTokenExpire &&
+        name === `kinde-${StorageKeys.idToken}` &&
+        value === ""
+      ) {
+        failNextIdTokenExpire = false;
+        throw new Error("cookie expire failed");
+      }
+      return originalSet(name, value, options);
+    };
+
+    await expect(
+      storage.removeItems(StorageKeys.accessToken, StorageKeys.idToken),
+    ).rejects.toThrow("cookie expire failed");
+
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBe(
+      "keep-access",
+    );
+    expect(await storage.getSessionItem(StorageKeys.idToken)).toBe("keep-id");
+  });
 });
 
 describe("CookieStorage middleware jar", () => {
