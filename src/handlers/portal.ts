@@ -51,6 +51,8 @@ export const portal = async (routerClient: RouterClient) => {
     if (generateResult.url) {
       return routerClient.redirect(generateResult.url.toString());
     }
+    console.error("Portal URL generation returned no URL");
+    return routerClient.redirect(routerClient.clientConfig.siteUrl);
   } catch (error) {
     console.error("Portal URL generation failed:", error);
     return routerClient.redirect(config.redirectURL);
