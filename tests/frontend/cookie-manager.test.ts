@@ -180,6 +180,46 @@ describe("CookieStorage", () => {
     expect(await customStorage.getSessionItem(longKey)).toBe("a");
   });
 
+  it("returns null when a trailing chunk is missing", async () => {
+    const longValue = "a".repeat(6500);
+    await storage.setSessionItem(StorageKeys.accessToken, longValue);
+    fake.delete(`kinde-${StorageKeys.accessToken}.chunk.2`);
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBeNull();
+  });
+
+  it("returns null when chunks come from different generations", async () => {
+    await storage.setSessionItem(StorageKeys.accessToken, "a".repeat(6500));
+    const chunk1FromFirstWrite = fake.get(
+      `kinde-${StorageKeys.accessToken}.chunk.1`,
+    )!.value;
+
+    await storage.setSessionItem(StorageKeys.accessToken, "b".repeat(6500));
+    fake.set(`kinde-${StorageKeys.accessToken}.chunk.1`, chunk1FromFirstWrite);
+
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBeNull();
+  });
+
+  it("ignores leftover continuation cookies after a shorter replacement", async () => {
+    await storage.setSessionItem(StorageKeys.accessToken, "a".repeat(6500));
+    const staleChunk1 = fake.get(
+      `kinde-${StorageKeys.accessToken}.chunk.1`,
+    )!.value;
+
+    // Simulate a concurrent shorter write overwriting only the base cookie
+    fake.set(`kinde-${StorageKeys.accessToken}`, "short-token");
+    fake.set(`kinde-${StorageKeys.accessToken}.chunk.1`, staleChunk1);
+
+    expect(await storage.getSessionItem(StorageKeys.accessToken)).toBe(
+      "short-token",
+    );
+  });
+
+  it("round-trips values that start with the chunk header prefix", async () => {
+    const value = "kinde:v1:literal-value";
+    await storage.setSessionItem(StorageKeys.state, value);
+    expect(await storage.getSessionItem(StorageKeys.state)).toBe(value);
+  });
+
   it("parses non-string primitives via destr", async () => {
     await storage.setSessionItem(StorageKeys.state, "42");
     const gotNumber = await storage.getSessionItem(StorageKeys.state);
