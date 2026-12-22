@@ -174,9 +174,9 @@ describe("CookieStorage", () => {
     });
     (customStorage as any)._cookieStore = fake;
     await customStorage.setSessionItem(longKey, "a");
-    await expect(
-      customStorage.setSessionItem(longKey, "aa"),
-    ).rejects.toThrow(RangeError);
+    await expect(customStorage.setSessionItem(longKey, "aa")).rejects.toThrow(
+      RangeError,
+    );
     expect(await customStorage.getSessionItem(longKey)).toBe("a");
   });
 
