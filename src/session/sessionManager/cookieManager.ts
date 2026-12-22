@@ -132,11 +132,6 @@ export class CookieStorage<V extends string = StorageKeys>
 
     for (const char of itemValueString) {
       const encodedLength = encodeURIComponent(char).length;
-      if (encodedLength > budget) {
-        throw new RangeError(
-          `Cookie key "${prefixedKey}" leaves insufficient space for chunk value.`,
-        );
-      }
       if (
         currentChunk.length > 0 &&
         currentEncodedLength + encodedLength > budget
@@ -145,6 +140,11 @@ export class CookieStorage<V extends string = StorageKeys>
         currentChunk = "";
         currentEncodedLength = 0;
         budget = getChunkBudget(chunks.length);
+      }
+      if (encodedLength > budget) {
+        throw new RangeError(
+          `Cookie key "${prefixedKey}" leaves insufficient space for chunk value.`,
+        );
       }
       currentChunk += char;
       currentEncodedLength += encodedLength;

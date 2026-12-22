@@ -167,6 +167,19 @@ describe("CookieStorage", () => {
     expect(await storage.getSessionItem(StorageKeys.state)).toBe("keep-me");
   });
 
+  it("rechecks chunk budget after starting a new chunk and preserves existing value", async () => {
+    const longKey = "x".repeat(4089);
+    const customStorage = new CookieStorage<string>(undefined, undefined, {
+      persistent: true,
+    });
+    (customStorage as any)._cookieStore = fake;
+    await customStorage.setSessionItem(longKey, "a");
+    await expect(
+      customStorage.setSessionItem(longKey, "aa"),
+    ).rejects.toThrow(RangeError);
+    expect(await customStorage.getSessionItem(longKey)).toBe("a");
+  });
+
   it("parses non-string primitives via destr", async () => {
     await storage.setSessionItem(StorageKeys.state, "42");
     const gotNumber = await storage.getSessionItem(StorageKeys.state);
