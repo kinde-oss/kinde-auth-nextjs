@@ -44,6 +44,24 @@ describe("createOrg handler", () => {
     });
   });
 
+  it("forwards invitation_code when creating an organization", async () => {
+    const client = createRouterClient({
+      params: { invitation_code: "inv_123" },
+    });
+    await createOrg(client);
+    expect(client.kindeClient.createOrg).toHaveBeenCalledWith(
+      client.sessionManager,
+      {
+        org_name: undefined,
+        is_create_org: true,
+        authUrlParams: {
+          invitation_code: "inv_123",
+          is_invitation: "true",
+        },
+      },
+    );
+  });
+
   it("passes undefined org_name when absent", async () => {
     const client = createRouterClient();
     await createOrg(client);
