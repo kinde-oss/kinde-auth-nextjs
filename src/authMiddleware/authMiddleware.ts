@@ -7,7 +7,10 @@ import { getAccessToken } from "../utils/getAccessToken";
 import { sessionManager } from "../session/sessionManager";
 import { getSplitCookies } from "../utils/cookies/getSplitSerializedCookies";
 import { getIdToken } from "../utils/getIdToken";
-import { OAuth2CodeExchangeResponse } from "@kinde-oss/kinde-typescript-sdk";
+import {
+  OAuth2CodeExchangeResponse,
+  SessionManager,
+} from "@kinde-oss/kinde-typescript-sdk";
 import { copyCookiesToRequest } from "../utils/copyCookiesToRequest";
 import { getStandardCookieOptions } from "../utils/cookies/getStandardCookieOptions";
 import { isPublicPathMatch } from "../utils/isPublicPathMatch";
@@ -86,6 +89,18 @@ const authRedirect = (
   );
 };
 
+/**
+ * Whether the browser sent any session token, valid or not.
+ */
+const hasSessionTokens = async (session: SessionManager): Promise<boolean> => {
+  for (const name of ["access_token", "id_token", "refresh_token"]) {
+    if (await session.getSessionItem(name)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 const handleMiddleware = async (req, options, onSuccess) => {
   const { pathname, search } = req.nextUrl;
 
@@ -159,6 +174,12 @@ const handleMiddleware = async (req, options, onSuccess) => {
   const session = await sessionManager(req);
   let refreshResponse: OAuth2CodeExchangeResponse | null = null;
   const resp = NextResponse.next();
+
+  // A visitor with no session has nothing to refresh or clear. Clearing the
+  // cookies anyway would delete the state of a sign-in that is in progress.
+  if (isPublicPath && !(await hasSessionTokens(session))) {
+    return resp;
+  }
 
   // If either token is within 20 seconds of expiry, attempt a silent refresh.
   if (

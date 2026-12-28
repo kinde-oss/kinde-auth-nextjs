@@ -326,7 +326,11 @@ export const refreshTokensSingleFlight = async (
   const heldFlights: HeldFlight[] = [];
 
   if (!key) {
-    tokens = await runNetworkRefresh();
+    // The SDK would send the literal text "null" or "undefined" as the refresh
+    // token, and end the session when that is rejected. Do the same without the
+    // request: end the session and throw a plain Error.
+    await session.destroySession();
+    throw new Error("No refresh token in the session");
   } else {
     // This key is being exchanged — mark it spent and drop predecessors that
     // returned it so late waiters cannot commit or reuse it.
