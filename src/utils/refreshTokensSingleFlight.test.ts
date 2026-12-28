@@ -590,30 +590,17 @@ describe("refreshTokensSingleFlight", () => {
     expect(mockRefreshTokens).toHaveBeenCalledTimes(2);
   });
 
-  it("does not share refresh results when sessions have no refresh token", async () => {
-    session.getSessionItem.mockResolvedValue(null);
-    const other = { ...session, getSessionItem: vi.fn().mockResolvedValue("") };
-    const first = {
-      access_token: "first_access",
-      id_token: "first_id",
-      refresh_token: "first_refresh",
-      expires_in: "3600",
-      token_type: "Bearer",
-      scope: "openid",
-    };
-    const second = { ...first, access_token: "other_access" };
-    mockRefreshTokens
-      .mockResolvedValueOnce(first)
-      .mockResolvedValueOnce(second);
+  it.each([null, undefined, ""])(
+    "reports a stale token without calling Kinde when the refresh token is %j",
+    async (refreshToken) => {
+      session.getSessionItem.mockResolvedValue(refreshToken);
 
-    await expect(
-      Promise.all([
+      await expect(
         refreshTokensSingleFlight(session, false),
-        refreshTokensSingleFlight(other, false),
-      ]),
-    ).resolves.toEqual([first, second]);
-    expect(mockRefreshTokens).toHaveBeenCalledTimes(2);
-  });
+      ).rejects.toMatchObject({ errorCode: "STALE_REFRESH_TOKEN" });
+      expect(mockRefreshTokens).not.toHaveBeenCalled();
+    },
+  );
 
   it("does not commit when commitToSession is false", async () => {
     mockRefreshTokens.mockResolvedValue({
