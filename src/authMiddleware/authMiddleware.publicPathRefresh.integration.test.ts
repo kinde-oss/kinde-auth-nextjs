@@ -51,7 +51,7 @@ describe("authMiddleware refresh requests on public paths", () => {
           "refresh_token",
         );
         refreshTokensSent.push(String(token));
-        // Kinde rejects a malformed refresh token before it looks it up.
+        // A malformed refresh token gets a different error from an expired one.
         const error =
           token === STORED_REFRESH_TOKEN ? "invalid_grant" : "invalid_request";
         return Response.json({ error }, { status: 400 });
@@ -64,11 +64,24 @@ describe("authMiddleware refresh requests on public paths", () => {
     vi.unstubAllEnvs();
   });
 
-  it("makes no request for a visitor who is not signed in", async () => {
+  it("makes no request and sets no cookies for a visitor who is not signed in", async () => {
     const res = await visit();
 
     expect(refreshTokensSent).toEqual([]);
     expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
+  // Another tab or a prefetch can load a public page while the visitor signs
+  // in. The callback fails with "State not found" if that clears the state.
+  it("keeps the cookies of a sign-in that is in progress", async () => {
+    const res = await visit({
+      "ac-state-key": "state",
+      post_login_redirect_url: "/dashboard",
+    });
+
+    expect(refreshTokensSent).toEqual([]);
+    expect(res.headers.get("set-cookie")).toBeNull();
   });
 
   // If the expired tokens stay, a public page that calls isAuthenticated()
@@ -84,6 +97,22 @@ describe("authMiddleware refresh requests on public paths", () => {
     for (const name of ["access_token", "id_token"]) {
       expect(res.cookies.get(name)).toMatchObject({ value: "", maxAge: 0 });
     }
+  });
+
+  it.each(["access_token", "id_token"])(
+    "clears a session that only has an expired %s",
+    async (name) => {
+      const res = await visit({ [name]: EXPIRED_JWT });
+
+      expect(refreshTokensSent).toEqual([]);
+      expect(res.cookies.get(name)).toMatchObject({ value: "", maxAge: 0 });
+    },
+  );
+
+  it("still sends a refresh token that is the only cookie left", async () => {
+    await visit({ refresh_token: STORED_REFRESH_TOKEN });
+
+    expect(refreshTokensSent).toEqual([STORED_REFRESH_TOKEN]);
   });
 
   it("still sends the refresh token of a visitor who has one", async () => {

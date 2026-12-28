@@ -327,8 +327,8 @@ export const refreshTokensSingleFlight = async (
 
   if (!key) {
     // The SDK would send the literal text "null" or "undefined" as the refresh
-    // token, which Kinde rejects as invalid_request. Do what the SDK does with
-    // that reply, without the request: end the session and throw a plain Error.
+    // token, and end the session when that is rejected. Do the same without the
+    // request: end the session and throw a plain Error.
     await session.destroySession();
     throw new Error("No refresh token in the session");
   } else {
