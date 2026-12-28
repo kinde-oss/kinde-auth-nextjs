@@ -298,6 +298,21 @@ describe("sessionManager", () => {
       expect(cookieStore.store.get("unrelated")).toBe("e");
     });
 
+    it("destroySession expires the cookies of a sign-in in progress", () => {
+      const cookieStore = createCookieStore({
+        "ac-state-key": "a",
+        post_login_redirect_url: "b",
+      });
+
+      appRouterSessionManager(cookieStore).destroySession();
+
+      const expired = cookieStore.set.mock.calls.map((c) => c[0]);
+      expect(expired.sort()).toEqual([
+        "ac-state-key",
+        "post_login_redirect_url",
+      ]);
+    });
+
     it("destroySession omits domain when not configured", () => {
       const cookieStore = createCookieStore({ user: "a" });
       appRouterSessionManager(cookieStore).destroySession();
@@ -561,6 +576,21 @@ describe("sessionManager", () => {
         expect(header[2]).toMatch(/^id_token=; Max-Age=-1/);
         // non-Kinde cookies are left alone, with no undefined entries
         expect(header).toHaveLength(3);
+      });
+
+      it("expires the cookies of a sign-in in progress", async () => {
+        const res = createPageRes([]);
+        await pageRouterSessionManager(
+          {
+            cookies: { "ac-state-key": "a", post_login_redirect_url: "b" },
+          } as any,
+          res,
+        ).destroySession();
+
+        const header = res.header as string[];
+        expect(header).toHaveLength(2);
+        expect(header[0]).toMatch(/^ac-state-key=; Max-Age=-1/);
+        expect(header[1]).toMatch(/^post_login_redirect_url=; Max-Age=-1/);
       });
 
       it("handles array headers and missing response", async () => {
