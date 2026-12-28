@@ -156,6 +156,19 @@ export const assessStaleRefreshFailure = async (
   return assessment;
 };
 
+/**
+ * True when one more stale failure for `refreshToken` would be terminal: this
+ * process saw the first one long enough ago, and has not rotated the token.
+ */
+export const wouldRepeatStaleBeTerminal = (refreshToken: string): boolean => {
+  const prior = recentStaleByRefreshToken.get(refreshToken);
+  return (
+    !!prior &&
+    Date.now() - prior.firstSeenAt >= STALE_TERMINAL_MIN_INTERVAL_MS &&
+    !wasRefreshTokenExchangeConfirmed(refreshToken)
+  );
+};
+
 export const __resetStaleRefreshTokenGuardForTests = (): void => {
   recentStaleByRefreshToken.clear();
   assessmentByFlightId.clear();
