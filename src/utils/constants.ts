@@ -13,15 +13,17 @@ export const GLOBAL_COOKIE_OPTIONS: Partial<ResponseCookie> = {
 /** Set when Kinde rejects a refresh token. See failedRefreshMarker.ts. */
 export const FAILED_REFRESH_COOKIE = "kinde_refresh_failed";
 
+/** Set when a sign-in starts, and needed until its callback. */
+export const SIGN_IN_COOKIES = ["ac-state-key", "post_login_redirect_url"];
+
 export const COOKIE_LIST = [
-  "ac-state-key",
+  ...SIGN_IN_COOKIES,
   "id_token_payload",
   "id_token",
   "access_token_payload",
   "access_token",
   "user",
   "refresh_token",
-  "post_login_redirect_url",
   FAILED_REFRESH_COOKIE,
 ];
 

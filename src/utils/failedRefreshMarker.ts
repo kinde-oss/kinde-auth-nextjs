@@ -19,10 +19,13 @@ import { wouldRepeatStaleBeTerminal } from "./staleRefreshTokenGuard";
  * The cookie holds a hash of the rejected token, so it stops applying as soon
  * as the browser has a different one (the race winner's, or a new sign-in).
  *
- * Known limit: clearing cookies is by name. If the second attempt overlaps a
- * successful refresh of the same token on another instance, and its response
- * arrives last, it removes the new session. A shorter grace period makes that
- * more likely.
+ * Known limits:
+ * - Clearing cookies is by name. If the browser gets a new session (a new
+ *   sign-in, or another instance's refresh) while the second attempt is still
+ *   running, the late response removes it. A shorter grace period makes the
+ *   refresh case more likely.
+ * - The grace period compares the clocks of two instances, so a large
+ *   difference between them can shorten it.
  */
 
 /**

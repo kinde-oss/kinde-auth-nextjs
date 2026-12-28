@@ -221,6 +221,26 @@ describe("authMiddleware with a rejected refresh token", () => {
     expect(refreshTokensSent).toHaveLength(1);
   });
 
+  it.each([
+    ["several servers", 60_000, startServer],
+    ["one server", 2_000, undefined],
+  ])(
+    "keeps a sign-in in another tab when it signs out (%s)",
+    async (_servers, wait, nextServer) => {
+      const server = await startServer();
+      await visit(server);
+      browser.set("ac-state-key", "state");
+      browser.set("post_login_redirect_url", PROTECTED);
+      vi.advanceTimersByTime(wait);
+
+      await visit(nextServer ? await nextServer() : server);
+
+      expectSignedIn(false);
+      expect(browser.get("ac-state-key")).toBe("state");
+      expect(browser.get("post_login_redirect_url")).toBe(PROTECTED);
+    },
+  );
+
   it("does not ask again for protected links prefetched from a public page", async () => {
     await visit(await startServer());
     await Promise.all(
@@ -303,7 +323,10 @@ describe("authMiddleware with a rejected refresh token", () => {
 
   it.each([
     ["the network fails", () => Promise.reject(new TypeError("fetch failed"))],
-    ["the reply is a 429", () => new Response(null, { status: 429 })],
+    [
+      "the reply is a 429 with no body",
+      () => new Response(null, { status: 429 }),
+    ],
   ])("keeps the session when %s", async (_case, response) => {
     tokenResponse = response;
     await visit(await startServer());
