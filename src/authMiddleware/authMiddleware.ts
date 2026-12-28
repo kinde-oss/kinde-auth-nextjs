@@ -16,6 +16,11 @@ import { buildAuthRedirectUrl } from "../utils/buildAuthRedirectUrl";
 import { refreshTokensSingleFlight } from "../utils/refreshTokensSingleFlight";
 import { shouldClearSessionForRefreshError } from "../utils/staleRefreshTokenGuard";
 import { clearSessionCookiesOnResponse } from "../utils/clearSessionCookiesOnResponse";
+import {
+  getFailedRefreshState,
+  isRepeatedRefreshFailure,
+  markFailedRefresh,
+} from "../utils/failedRefreshMarker";
 
 /**
  * Handles invitation code redirect logic.
@@ -179,6 +184,23 @@ const handleMiddleware = async (req, options, onSuccess) => {
       return undefined;
     };
 
+    const storedRefreshToken = await session.getSessionItem("refresh_token");
+    const failedRefreshState = await getFailedRefreshState(
+      req,
+      typeof storedRefreshToken === "string" ? storedRefreshToken : null,
+    );
+
+    // Protected paths send the user to login when a refresh fails. A public
+    // page has no such exit, so do not retry a token Kinde just rejected.
+    if (isPublicPath && failedRefreshState === "in_grace") {
+      if (config.isDebugMode) {
+        console.log(
+          "authMiddleware: refresh token was just rejected, not refreshing",
+        );
+      }
+      return resp;
+    }
+
     try {
       refreshResponse = await refreshTokensSingleFlight(session, false);
       kindeAccessToken = refreshResponse.access_token;
@@ -194,11 +216,12 @@ const handleMiddleware = async (req, options, onSuccess) => {
       const failedRefreshToken = await session.getSessionItem("refresh_token");
       const failedToken =
         typeof failedRefreshToken === "string" ? failedRefreshToken : null;
-      const clearSession = await shouldClearSessionForRefreshError(
-        session,
-        error,
-        failedToken,
-      );
+      const clearSession =
+        (await shouldClearSessionForRefreshError(
+          session,
+          error,
+          failedToken,
+        )) || isRepeatedRefreshFailure(failedRefreshState, error, failedToken);
 
       if (!clearSession) {
         // Race loser / first stale / transient transport — leave cookies.
@@ -212,6 +235,7 @@ const handleMiddleware = async (req, options, onSuccess) => {
           "authMiddleware: error refreshing tokens (non-terminal)",
         );
         if (result) return result;
+        await markFailedRefresh(resp, error, failedToken);
         return resp;
       }
 

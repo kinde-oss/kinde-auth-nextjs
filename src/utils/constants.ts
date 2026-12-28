@@ -9,6 +9,9 @@ export const GLOBAL_COOKIE_OPTIONS: Partial<ResponseCookie> = {
   path: "/",
 };
 
+/** Set when Kinde rejects a refresh token. See failedRefreshMarker.ts. */
+export const FAILED_REFRESH_COOKIE = "kinde_refresh_failed";
+
 export const COOKIE_LIST = [
   "ac-state-key",
   "id_token_payload",
@@ -18,6 +21,7 @@ export const COOKIE_LIST = [
   "user",
   "refresh_token",
   "post_login_redirect_url",
+  FAILED_REFRESH_COOKIE,
 ];
 
 export const MAX_COOKIE_LENGTH = 3000;
