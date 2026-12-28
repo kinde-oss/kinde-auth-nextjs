@@ -399,7 +399,12 @@ describe("authMiddleware — refresh single-flight + cookie clear policy", () =>
     await withAuth(req);
 
     expect(mockClearSessionCookiesOnResponse).not.toHaveBeenCalled();
-    expect(nextResponse.cookies.set).not.toHaveBeenCalled();
+    expect(nextResponse.cookies.set).toHaveBeenCalledTimes(1);
+    expect(nextResponse.cookies.set).toHaveBeenCalledWith(
+      "kinde_refresh_failed",
+      expect.any(String),
+      expect.anything(),
+    );
   });
 
   it("does not clear cookies on transient transport failures", async () => {

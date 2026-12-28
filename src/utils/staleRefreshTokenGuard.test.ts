@@ -14,6 +14,7 @@ import {
   shouldClearSessionForRefreshError,
   STALE_TERMINAL_MIN_INTERVAL_MS,
   tagRefreshErrorWithFlightId,
+  wouldRepeatStaleBeTerminal,
 } from "./staleRefreshTokenGuard";
 
 describe("staleRefreshTokenGuard", () => {
@@ -133,6 +134,31 @@ describe("staleRefreshTokenGuard", () => {
     await expect(
       assessStaleRefreshFailure(session as any, token),
     ).resolves.toBe("repeat_stale_terminal");
+  });
+
+  it("wouldRepeatStaleBeTerminal agrees with what a repeat stale would be", async () => {
+    const [dead, rotated] = ["refresh_token_dead", "refresh_token_rotated"];
+    expect(wouldRepeatStaleBeTerminal(dead)).toBe(false);
+
+    for (const token of [dead, rotated]) {
+      session.getSessionItem.mockResolvedValue(token);
+      await assessStaleRefreshFailure(session as any, token);
+    }
+    markRefreshTokenExchanged(rotated);
+    expect(wouldRepeatStaleBeTerminal(dead)).toBe(false);
+
+    vi.advanceTimersByTime(STALE_TERMINAL_MIN_INTERVAL_MS);
+
+    for (const [token, terminal] of [
+      [dead, true],
+      [rotated, false],
+    ] as const) {
+      session.getSessionItem.mockResolvedValue(token);
+      expect(wouldRepeatStaleBeTerminal(token)).toBe(terminal);
+      await expect(
+        assessStaleRefreshFailure(session as any, token),
+      ).resolves.toBe(terminal ? "repeat_stale_terminal" : "first_stale");
+    }
   });
 
   it("shares one assessment across waiters of the same failed flight", async () => {

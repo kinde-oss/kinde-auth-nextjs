@@ -19,6 +19,12 @@ import { buildAuthRedirectUrl } from "../utils/buildAuthRedirectUrl";
 import { refreshTokensSingleFlight } from "../utils/refreshTokensSingleFlight";
 import { shouldClearSessionForRefreshError } from "../utils/staleRefreshTokenGuard";
 import { clearSessionCookiesOnResponse } from "../utils/clearSessionCookiesOnResponse";
+import {
+  getFailedRefreshState,
+  isRepeatedRefreshFailure,
+  markFailedRefresh,
+  shouldSkipRefresh,
+} from "../utils/failedRefreshMarker";
 
 /**
  * Handles invitation code redirect logic.
@@ -200,6 +206,17 @@ const handleMiddleware = async (req, options, onSuccess) => {
       return undefined;
     };
 
+    const storedRefreshToken = await session.getSessionItem("refresh_token");
+    const refreshToken =
+      typeof storedRefreshToken === "string" ? storedRefreshToken : null;
+    const failedRefreshState = await getFailedRefreshState(req, refreshToken);
+
+    if (shouldSkipRefresh(failedRefreshState, refreshToken)) {
+      return (
+        sendResult("authMiddleware: refresh token was just rejected") ?? resp
+      );
+    }
+
     try {
       refreshResponse = await refreshTokensSingleFlight(session, false);
       kindeAccessToken = refreshResponse.access_token;
@@ -215,11 +232,12 @@ const handleMiddleware = async (req, options, onSuccess) => {
       const failedRefreshToken = await session.getSessionItem("refresh_token");
       const failedToken =
         typeof failedRefreshToken === "string" ? failedRefreshToken : null;
-      const clearSession = await shouldClearSessionForRefreshError(
-        session,
-        error,
-        failedToken,
-      );
+      const clearSession =
+        (await shouldClearSessionForRefreshError(
+          session,
+          error,
+          failedToken,
+        )) || isRepeatedRefreshFailure(failedRefreshState, error, failedToken);
 
       if (!clearSession) {
         // Race loser / first stale / transient transport — leave cookies.
@@ -232,8 +250,9 @@ const handleMiddleware = async (req, options, onSuccess) => {
         const result = sendResult(
           "authMiddleware: error refreshing tokens (non-terminal)",
         );
-        if (result) return result;
-        return resp;
+        const response = result ?? resp;
+        await markFailedRefresh(response, error, failedToken);
+        return response;
       }
 
       const result = sendResult("authMiddleware: error refreshing tokens");

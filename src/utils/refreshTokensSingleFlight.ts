@@ -228,6 +228,14 @@ const cacheSuccess = (
   });
 };
 
+/**
+ * True when a refresh of `refreshToken` can be answered without a network call:
+ * this process is exchanging it now, or did in the last few seconds.
+ */
+export const hasInProcessRefresh = (refreshToken: string): boolean =>
+  inFlightByRefreshToken.has(refreshToken) ||
+  getCachedSuccess(refreshToken) !== null;
+
 type HeldFlight = { key: string; flight: InFlightRefresh };
 
 /**
