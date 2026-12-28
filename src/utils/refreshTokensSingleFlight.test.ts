@@ -23,6 +23,7 @@ import {
   __resetRefreshTokensSingleFlightForTests,
   refreshTokensSingleFlight,
 } from "./refreshTokensSingleFlight";
+import { isTerminalRefreshError } from "./isTerminalRefreshError";
 
 const mockRefreshTokens = vi.mocked(kindeClient.refreshTokens);
 const mockValidateToken = vi.mocked(validateToken);
@@ -591,13 +592,16 @@ describe("refreshTokensSingleFlight", () => {
   });
 
   it.each([null, undefined, ""])(
-    "reports a stale token without calling Kinde when the refresh token is %j",
+    "ends the session without calling Kinde when the refresh token is %j",
     async (refreshToken) => {
       session.getSessionItem.mockResolvedValue(refreshToken);
 
-      await expect(
-        refreshTokensSingleFlight(session, false),
-      ).rejects.toMatchObject({ errorCode: "STALE_REFRESH_TOKEN" });
+      const error = await refreshTokensSingleFlight(session, false).catch(
+        (e) => e,
+      );
+
+      expect(isTerminalRefreshError(error)).toBe(true);
+      expect(session.destroySession).toHaveBeenCalledTimes(1);
       expect(mockRefreshTokens).not.toHaveBeenCalled();
     },
   );

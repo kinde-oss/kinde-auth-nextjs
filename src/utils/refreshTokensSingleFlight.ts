@@ -327,12 +327,10 @@ export const refreshTokensSingleFlight = async (
 
   if (!key) {
     // The SDK would send the literal text "null" or "undefined" as the refresh
-    // token. Report what Kinde's invalid_grant reply to that is reported as, so
-    // callers treat the session as they already do, without the request.
-    throw new KindeSDKError(
-      KindeSDKErrorCode.STALE_REFRESH_TOKEN,
-      "No refresh token in the session",
-    );
+    // token, which Kinde rejects as invalid_request. Do what the SDK does with
+    // that reply, without the request: end the session and throw a plain Error.
+    await session.destroySession();
+    throw new Error("No refresh token in the session");
   } else {
     // This key is being exchanged — mark it spent and drop predecessors that
     // returned it so late waiters cannot commit or reuse it.
